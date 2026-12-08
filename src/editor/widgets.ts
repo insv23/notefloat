@@ -2,7 +2,7 @@
 // other; these decorations are the only thing that turns a todo prefix, a
 // picture path and a ∞∞∞ line into what the user sees. The document stays the
 // note file's text, so nothing has to be written back.
-import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from "@codemirror/view";
+import { Decoration, EditorView, layer, RectangleMarker, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 import { EditorSelection, Facet, RangeSet, StateEffect, StateField, type EditorState, type Range, type Text } from "@codemirror/state";
 import { blocks, flipTodoCheck, lineKind } from "./model";
 
@@ -347,6 +347,49 @@ function buildBlocks(state: EditorState, limit: number, filter: BlockFilter): Bl
   }
   return { limit, filter, decorations: Decoration.set(all, true), hidden: Decoration.set(hidden, true) };
 }
+
+const SPRING_WIDTH = 6;
+const SPRING_PITCH = 10;
+const SPRING_INSET = 6;
+const SPRING_RIGHT_OFFSET = 14;
+
+/** foldSpring draws one continuous vertical coil down the right gutter of a
+ * folded block while the caret has opened it up. Drawn in a layer rather than
+ * per line so the wave never breaks at line boundaries, and snapped to whole
+ * coils so both ends meet cleanly. */
+export const foldSpring = layer({
+  above: true,
+  update(update) {
+    return (
+      update.docChanged ||
+      update.selectionSet ||
+      update.viewportChanged ||
+      update.geometryChanged ||
+      update.transactions.some((tr) => tr.effects.length > 0)
+    );
+  },
+  markers(view) {
+    const { state } = view;
+    const markers: RectangleMarker[] = [];
+    const touched = (from: number, to: number) =>
+      state.selection.ranges.some((range) => range.from <= to && range.to >= from);
+    const scrollRect = view.scrollDOM.getBoundingClientRect();
+    const docOffset = view.documentTop - (scrollRect.top - view.scrollDOM.scrollTop);
+    const left = view.scrollDOM.clientWidth - SPRING_RIGHT_OFFSET;
+
+    for (const block of blocks(state.doc)) {
+      if (!block.folded || !touched(block.from, block.to)) continue;
+      const start = docOffset + view.lineBlockAt(block.from).top + SPRING_INSET;
+      const end = docOffset + view.lineBlockAt(block.to).bottom - SPRING_INSET;
+      const span = end - start;
+      const height = Math.floor(span / SPRING_PITCH) * SPRING_PITCH;
+      if (height <= 0) continue;
+      const top = start + (span - height) / 2;
+      markers.push(new RectangleMarker("cm-fold-spring", left, top, SPRING_WIDTH, height));
+    }
+    return markers;
+  },
+});
 
 /** openBlocks is the view a note opens with: the fold limit the settings hold,
  * and every block drawn. */

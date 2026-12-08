@@ -6,6 +6,7 @@
 import { Annotation, EditorSelection, type Line, type Text, type Transaction } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { blockAt, blocks, flipTodoCheck, isPicture, isSeparator, lineKind, separatorMark, SEPARATOR, type Block } from "./model";
+import { blockView } from "./widgets";
 
 /** newBlockText is what goes between two blocks. */
 const NEW_BLOCK = `\n${SEPARATOR}\n`;
@@ -78,6 +79,53 @@ export function goToBlock(view: EditorView, step: -1 | 1): boolean {
   const to = index + step;
   if (index < 0 || to < 0 || to >= found.length) return false;
   view.dispatch({ selection: EditorSelection.cursor(found[to]!.from), scrollIntoView: true });
+  return true;
+}
+
+/** moveVertical moves the caret one visual line up or down, and lands in an
+ * adjacent folded block instead of skipping past it. CodeMirror's own vertical
+ * motion skips block replacement widgets (including folded previews), which
+ * would leap over folded blocks to the nearest open block — or to the start of
+ * the note when everything above is folded. */
+export function moveVertical(view: EditorView, forward: boolean, extend: boolean): boolean {
+  const { state } = view;
+  const range = state.selection.main;
+  if (!extend && !range.empty) {
+    view.dispatch({ selection: EditorSelection.cursor(forward ? range.to : range.from), scrollIntoView: true });
+    return true;
+  }
+  const { doc } = state;
+  const current = blockAt(doc, range.head);
+  const moved = view.moveVertically(range, forward);
+  const landed = blockAt(doc, moved.head);
+
+  let target: { head: number; assoc: number; goalColumn?: number };
+  if (landed.from === current.from && moved.head !== range.head) {
+    target = moved;
+  } else {
+    const filter = state.field(blockView).filter;
+    const visible = blocks(doc).filter(
+      (block) => !(block.done && filter === "unfinished") || block.from === current.from,
+    );
+    const index = visible.findIndex((block) => block.from === current.from);
+    const adjacent = visible[index + (forward ? 1 : -1)];
+    if (!adjacent) {
+      const edge = view.moveToLineBoundary(range, forward);
+      if (edge.head === range.head) return false;
+      target = edge;
+    } else if (adjacent.folded) {
+      target = EditorSelection.cursor(forward ? adjacent.from : adjacent.to);
+    } else if (landed.from === adjacent.from) {
+      target = moved;
+    } else {
+      target = EditorSelection.cursor(forward ? adjacent.from : adjacent.to);
+    }
+  }
+
+  const selection = extend
+    ? EditorSelection.range(range.anchor, target.head, target.goalColumn)
+    : EditorSelection.cursor(target.head, target.assoc, undefined, target.goalColumn);
+  view.dispatch({ selection, scrollIntoView: true });
   return true;
 }
 

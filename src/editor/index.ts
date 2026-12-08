@@ -11,7 +11,7 @@ import { formatAccel } from "../shortcuts";
 import { clearPicture, picturesKept } from "./commands";
 import { noteKeymap } from "./keymap";
 import { isSeparator, picturePath, tailOf, tailed } from "./model";
-import { blockView, longTokens, noteView, openBlocks, pictureSource, setFilter, setFoldLimit, type BlockFilter } from "./widgets";
+import { blockView, foldSpring, longTokens, noteView, openBlocks, pictureSource, setFilter, setFoldLimit, type BlockFilter } from "./widgets";
 
 export type FindOptions = { caseSensitive: boolean; back: boolean };
 export type FindResult = { total: number; index: number };
@@ -156,6 +156,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): NoteE
     // it: the path is what the picture is drawn from.
     EditorState.changeFilter.of(picturesKept),
     blockView.init((state) => openBlocks(state, options.foldLimit)),
+    foldSpring,
     pictureSource.of({
       url: (path) => imageURL(path),
       whole: (path) => absolute(path, options.imagesDir),

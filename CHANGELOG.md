@@ -2,6 +2,16 @@
 
 One section per build, newest first. The section lands together with the patch number in `mygo.config.ts`, so the two always agree: see 版本号 in AGENTS.md.
 
+## 0.1.12 — 2026-12-08
+
+### Added
+
+- When the caret opens a folded block, a fine vertical spring runs down its right gutter for the full height of the block, showing that auto-fold is on and the block will fold again once you leave. Even in a long block scrolled past its top, you can tell at a glance; pressing Command-B to turn folding off or moving the caret away makes the line disappear.
+
+### Fixed
+
+- Moving across folded blocks with the Up and Down arrow keys now steps into the adjacent folded block in order (at its end on Up, at its start on Down) and opens it. Previously, Up and Down skipped past every folded block to land in a farther unfolded block, and jumped all the way to the start of the note when every block above was folded.
+
 ## 0.1.11 — 2026-11-19
 
 ### Added

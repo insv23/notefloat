@@ -16,6 +16,7 @@ import {
   foldAllBlocks,
   goToBlock,
   moveBlock,
+  moveVertical,
   selectBlock,
   splitBlock,
   stepAcrossPicture,
@@ -56,6 +57,10 @@ const noteKeys: KeyBinding[] = [
   // macOS TextEdit has no delete to the end of the line either, and the key would
   // only join the line below onto a picture's path.
   { key: "Mod-Delete", run: () => true },
+  // Vertical movement lands in an adjacent folded block instead of letting
+  // CodeMirror or WebKit skip past its block widget to an earlier open block.
+  { key: "ArrowUp", run: (view) => moveVertical(view, false, false), shift: (view) => moveVertical(view, false, true), preventDefault: true },
+  { key: "ArrowDown", run: (view) => moveVertical(view, true, false), shift: (view) => moveVertical(view, true, true), preventDefault: true },
   { key: "ArrowLeft", run: (view) => stepAcrossPicture(view, false, false) },
   { key: "ArrowRight", run: (view) => stepAcrossPicture(view, true, false) },
   { key: "Shift-ArrowLeft", run: (view) => stepAcrossPicture(view, false, true) },

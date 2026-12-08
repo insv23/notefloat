@@ -897,6 +897,20 @@ textarea {
   overflow: hidden;
 }
 
+/* A folded block that opened for the caret wears one continuous vertical coil
+   down the right gutter, clear of the text and the 6px scroll thumb. Its height
+   is snapped to whole 10px coils in widgets.ts, so both ends finish cleanly and
+   the wave stays unbroken across lines; it vanishes once ⌘B turns folding off
+   or the caret leaves. */
+.cm-fold-spring {
+  pointer-events: none;
+  background: color-mix(in srgb, var(--muted) 48%, transparent);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='10' viewBox='0 0 6 10'%3E%3Cpath d='M3 0 Q5.8 2.5 3 5 T3 10' fill='none' stroke='%23000' stroke-width='1.15' stroke-linecap='round'/%3E%3C/svg%3E")
+    repeat-y center / 6px 10px;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='10' viewBox='0 0 6 10'%3E%3Cpath d='M3 0 Q5.8 2.5 3 5 T3 10' fill='none' stroke='%23000' stroke-width='1.15' stroke-linecap='round'/%3E%3C/svg%3E")
+    repeat-y center / 6px 10px;
+}
+
 .cm-fold-words {
   max-height: calc(var(--fold-lines, 4) * 1.65em);
   overflow: hidden;
