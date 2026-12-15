@@ -61,11 +61,11 @@ func main() {
 	pictures.Serve()
 
 	mygo.App.WhenReady(func() {
-		panel := newPanel()
+		panel := newPanel(preferences)
 		prefs.UseWindow(preferences, panel)
 		prefs.Apply(preferences)
 		pictures.StartSweep()
-		toggle := toggler(panel)
+		toggle := toggler(panel, preferences)
 
 		// A quit from the tray menu arrives as Cmd-Q does, and the panel's close
 		// handler cancels it: a window that hides itself has not closed, so the
@@ -76,14 +76,14 @@ func main() {
 				return
 			}
 			e.PreventDefault()
-			go quitWithSave(panel)
+			go quitWithSave(panel, preferences)
 		})
 
-		shortcut := &globalShortcut{toggle: toggle, panel: panel}
+		shortcut := &globalShortcut{toggle: toggle, panel: panel, prefs: preferences}
 		if err := shortcut.set(prefs.Accel(preferences, prefs.ActionTogglePanel)); err != nil {
 			log.Printf("registering the panel shortcut: %v", err)
 		}
-		shortcut.tray = addTray(panel, shortcut)
+		shortcut.tray = addTray(panel, preferences, shortcut)
 		prefs.UseGlobal(preferences, shortcut.set)
 	})
 
@@ -94,7 +94,8 @@ func main() {
 
 // newPanel creates the notes window hidden: it is created once and hidden
 // rather than closed, so that showing it again keeps the page and its state.
-func newPanel() *mygo.Window {
+func newPanel(preferences *prefs.Preferences) *mygo.Window {
+	width, height := prefs.InitialPanelSize(preferences)
 	panel := mygo.NewWindow(mygo.WindowOptions{
 		Title: "Notefloat",
 		Panel: true, // never activates the app, floats over every Space
@@ -106,16 +107,15 @@ func newPanel() *mygo.Window {
 		Hidden:      true,
 		Transparent: true,
 		Vibrancy:    mygo.VibrancyHUD,
-		Width:       900,
-		Height:      620,
-		MinWidth:    520,
-		MinHeight:   320,
+		Width:       width,
+		Height:      height,
+		MinWidth:    prefs.PanelMinWidth,
+		MinHeight:   prefs.PanelMinHeight,
 		// The page's --bg in src/style.css, shown until it paints.
 		BackgroundColor: "light-dark(#f8f8fa, #17191f)",
-		// Saves the size the user resized the panel to; the position is set
-		// on show instead, see toggler.
-		StateKey: "notefloat",
-		URL:      "/",
+		// Position and size for both normal and compact modes are persisted in
+		// settings.json by internal/prefs/window.go instead of StateKey.
+		URL: "/",
 	})
 	// Escape, Cmd-W and the close button hide the panel. A quit is the one time
 	// the window closes for real: hiding it leaves the quit sequence cancelled
@@ -125,7 +125,7 @@ func newPanel() *mygo.Window {
 			return
 		}
 		e.PreventDefault()
-		hide(panel)
+		hide(panel, preferences)
 	})
 	return panel
 }
@@ -134,7 +134,7 @@ func newPanel() *mygo.Window {
 // and quits for real. The page writes when it hears the panel went away, and a
 // quit that closed the window before that write landed would lose the last
 // keystrokes: the page saves them a moment after they are typed.
-func quitWithSave(panel *mygo.Window) {
+func quitWithSave(panel *mygo.Window, preferences *prefs.Preferences) {
 	written := make(chan struct{}, 1)
 	store.OnSave(func() {
 		select {
@@ -142,7 +142,7 @@ func quitWithSave(panel *mygo.Window) {
 		default:
 		}
 	})
-	hide(panel)
+	hide(panel, preferences)
 	select {
 	case <-written:
 	case <-time.After(time.Second):
@@ -154,7 +154,8 @@ func quitWithSave(panel *mygo.Window) {
 
 // hide hides the panel, after telling the page: the page writes the note it
 // holds while it can still hear from the app.
-func hide(panel *mygo.Window) {
+func hide(panel *mygo.Window, preferences *prefs.Preferences) {
+	prefs.FlushWindowBounds(preferences)
 	if err := PanelHidden.Emit(panel, true); err != nil {
 		log.Print(err)
 	}
@@ -164,25 +165,21 @@ func hide(panel *mygo.Window) {
 	mygo.App.Hide()
 }
 
-// show reveals the panel over the app the user is in, and puts it near the
-// pointer the first time it appears in this run, as Spotlight does.
+// show reveals the panel over the app the user is in, restoring its saved
+// position and size (or placing it near the pointer on a fresh install) the
+// first time it appears in this run.
 var placement struct {
 	sync.Mutex
 	placed bool
 }
 
-func show(panel *mygo.Window) {
+func show(panel *mygo.Window, preferences *prefs.Preferences) {
 	placement.Lock()
 	first := !placement.placed
 	placement.placed = true
 	placement.Unlock()
 	if first {
-		d := mygo.Screen.DisplayNearestPoint(mygo.Screen.CursorScreenPoint())
-		width, height := panel.Size()
-		panel.SetPosition(
-			d.WorkArea.X+(d.WorkArea.Width-width)/2,
-			d.WorkArea.Y+(d.WorkArea.Height-height)/3,
-		)
+		prefs.PlaceInitial(preferences)
 	}
 	// The app is shown and focused around the panel. WebKit draws the insertion
 	// point of a field only while the application counts as active, and a panel
@@ -200,13 +197,13 @@ func show(panel *mygo.Window) {
 // toggler returns the shortcut's action: hide the panel if it shows, and
 // otherwise show it. The panel never activates the app, so hiding it from
 // another app leaves that app with the keyboard.
-func toggler(panel *mygo.Window) func() {
+func toggler(panel *mygo.Window, preferences *prefs.Preferences) func() {
 	return func() {
 		if panel.IsVisible() {
-			hide(panel)
+			hide(panel, preferences)
 			return
 		}
-		show(panel)
+		show(panel, preferences)
 	}
 }
 
@@ -218,6 +215,7 @@ type globalShortcut struct {
 	current string
 	toggle  func()
 	panel   *mygo.Window
+	prefs   *prefs.Preferences
 	tray    *mygo.Tray
 }
 
@@ -246,15 +244,15 @@ func (g *globalShortcut) set(accel string) error {
 	}
 	g.current = accel
 	if g.tray != nil {
-		g.tray.SetMenu(trayMenu(g.panel, g.toggle, accel))
+		g.tray.SetMenu(trayMenu(g.panel, g.prefs, g.toggle, accel))
 		g.tray.SetToolTip(appTitle() + " — " + accel)
 	}
 	return nil
 }
 
 // openSettings shows the panel with its settings page.
-func openSettings(panel *mygo.Window) {
-	show(panel)
+func openSettings(panel *mygo.Window, preferences *prefs.Preferences) {
+	show(panel, preferences)
 	if err := OpenSettings.Emit(panel, true); err != nil {
 		log.Print(err)
 	}
@@ -262,7 +260,7 @@ func openSettings(panel *mygo.Window) {
 
 // addTray puts the app in the menu bar: with no Dock icon, the tray menu is
 // how the user summons the panel, opens the settings and quits the app.
-func addTray(panel *mygo.Window, shortcut *globalShortcut) *mygo.Tray {
+func addTray(panel *mygo.Window, preferences *prefs.Preferences, shortcut *globalShortcut) *mygo.Tray {
 	shortcut.mu.Lock()
 	toggle := shortcut.toggle
 	accel := shortcut.current
@@ -272,7 +270,7 @@ func addTray(panel *mygo.Window, shortcut *globalShortcut) *mygo.Tray {
 		Icon:           trayIcon(mygo.IsDev()),
 		IconIsTemplate: true,
 		ToolTip:        appTitle() + " — " + accel,
-		Menu:           trayMenu(panel, toggle, accel),
+		Menu:           trayMenu(panel, preferences, toggle, accel),
 	})
 	if err != nil {
 		log.Printf("adding the tray icon: %v", err)
@@ -290,7 +288,7 @@ func appTitle() string {
 	return "Notefloat"
 }
 
-func trayMenu(panel *mygo.Window, toggle func(), accel string) *mygo.Menu {
+func trayMenu(panel *mygo.Window, preferences *prefs.Preferences, toggle func(), accel string) *mygo.Menu {
 	return mygo.NewMenu([]*mygo.MenuItem{
 		{
 			Label:       "Show/Hide Notefloat",
@@ -299,7 +297,7 @@ func trayMenu(panel *mygo.Window, toggle func(), accel string) *mygo.Menu {
 		},
 		{
 			Label: "Settings…",
-			Click: func(*mygo.MenuItem, *mygo.Window) { openSettings(panel) },
+			Click: func(*mygo.MenuItem, *mygo.Window) { openSettings(panel, preferences) },
 		},
 		mygo.Separator(),
 		{Label: "Quit Notefloat", Role: mygo.RoleQuit},

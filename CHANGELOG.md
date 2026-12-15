@@ -2,6 +2,18 @@
 
 One section per build, newest first. The section lands together with the patch number in `mygo.config.ts`, so the two always agree: see 版本号 in AGENTS.md.
 
+## 0.3.0 — 2026-12-15
+
+### Added
+
+- One-click compact mode toggle: a Picture-in-Picture icon button next to the filter funnel in the top-right titlebar switches back and forth between two independent window frames (regular and compact). Entering compact mode for the first time docks to the top-right corner of the current display (320×440).
+- Immediate dual-mode position and size persistence: regular and compact modes each remember their own coordinates and dimensions, saving to `settings.json` immediately on mode switch and shortly after dragging or resizing settles, so neither frame is lost across force quits or reboots. If a saved external display has been disconnected, the window keeps its size and moves back onto a visible display automatically.
+
+### Changed
+
+- Lowered minimum window size from 520×320 to 280×220 so the panel can sit narrowly beside code, a browser, or a terminal as a quick floating note.
+- Narrow-window responsive layout and overlay drawer sidebar: below 480px wide, the docked sidebar hides automatically to give the note full width (without overwriting your wide-window sidebar preference, restoring it once widened). In narrow mode, clicking the sidebar button or pressing Command-S slides the sidebar in from the left as a frosted overlay drawer that closes when you select a note, click the backdrop, or press Escape. Note padding, picture max height, the find bar, the global search dialog, and the settings card (top-tab single-column layout) also adapt to narrow widths.
+
 ## 0.2.0 — 2026-12-15
 
 ### Added

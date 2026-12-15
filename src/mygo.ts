@@ -93,6 +93,15 @@ export interface Settings {
    * number holds whatever the note wraps to.
    */
   foldLines: number;
+  /**
+   * CompactMode remembers whether the panel is in its compact floating-note
+   * frame or its regular frame.
+   */
+  compactMode?: boolean;
+  /** NormalBounds remembers the panel's position and size in regular mode. */
+  normalBounds?: WindowBounds;
+  /** CompactBounds remembers the panel's position and size in compact mode. */
+  compactBounds?: WindowBounds;
 }
 
 /**
@@ -109,6 +118,14 @@ export interface ShortcutDef {
    * the keyboard.
    */
   global: boolean;
+}
+
+/** WindowBounds is a saved window frame in screen coordinates (DIPs). */
+export interface WindowBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
 }
 
 // ---- Services ----
@@ -303,6 +320,14 @@ export const Preferences = {
   /** Shortcuts lists the actions the settings page shows, defaults included. */
   shortcuts(): Promise<ShortcutDef[]> {
     return call("Preferences.Shortcuts");
+  },
+  /**
+   * ToggleCompactMode switches the panel between its regular frame and its
+   * compact floating-note frame, remembering both positions and sizes in
+   * settings.json immediately.
+   */
+  toggleCompactMode(): Promise<boolean> {
+    return call("Preferences.ToggleCompactMode");
   },
 } as const;
 

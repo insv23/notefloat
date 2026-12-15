@@ -161,8 +161,20 @@ textarea {
   --app-region: drag;
 }
 
-.no-sidebar .sidebar {
+.app.no-sidebar:not(.is-narrow) .sidebar {
   display: none;
+}
+
+/* Backdrop behind the overlay sidebar drawer in narrow windows. */
+.sidebar-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 14;
+  background: var(--scrim);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms ease-out;
+  --app-region: no-drag;
 }
 
 /* The strip that drags the sidebar wider. It sits over the sidebar's right edge
@@ -195,7 +207,7 @@ textarea {
   background: color-mix(in srgb, var(--fg) 24%, transparent);
 }
 
-.no-sidebar .sidebar-resizer {
+.app.no-sidebar:not(.is-narrow) .sidebar-resizer {
   display: none;
 }
 
@@ -833,7 +845,8 @@ textarea {
   flex: 0 0 auto;
 }
 
-.no-sidebar #show-sidebar {
+.app.no-sidebar #show-sidebar,
+.app.is-narrow #show-sidebar {
   display: inline-flex;
 }
 
@@ -1028,6 +1041,89 @@ textarea {
   fill: currentColor;
 }
 
+/* The compact-mode toggle beside the filter: hollow inset frame in normal mode,
+   filled inset frame while compact mode is active, matching the funnel next to it. */
+#toggle-compact .pip-inset {
+  transition: fill 90ms linear;
+}
+
+#toggle-compact[aria-pressed="true"] .pip-inset {
+  fill: currentColor;
+}
+
+/* Narrow panel (< 480px): the sidebar leaves the two-column flow and slides in
+   as an overlay drawer over the note so the editor keeps the full width. */
+.app.is-narrow .sidebar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 15;
+  width: var(--drawer-width, 220px);
+  flex: none;
+  background: color-mix(in srgb, var(--panel) 94%, transparent);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+  box-shadow: 12px 0 32px rgba(0, 0, 0, 0.24);
+  transform: translateX(-100%);
+  visibility: hidden;
+  pointer-events: none;
+  transition: transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0s linear 160ms;
+}
+
+.app.is-narrow.drawer-open .sidebar {
+  transform: translateX(0);
+  visibility: visible;
+  pointer-events: auto;
+  transition: transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0s linear 0s;
+}
+
+.app.is-narrow.drawer-open .sidebar-scrim {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.app.is-narrow .sidebar-resizer {
+  display: none;
+}
+
+.app.is-narrow .status {
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.app.is-narrow .editor .cm-content {
+  padding: 0 12px 40vh;
+}
+
+.app.is-narrow .cm-divider {
+  margin: 0 -12px;
+}
+
+.app.is-narrow .findbar {
+  gap: 2px;
+  padding: 3px 6px;
+}
+
+.app.is-narrow .find-count {
+  min-width: 0;
+}
+
+.app.is-narrow .findbar .icon {
+  width: 22px;
+  height: 22px;
+}
+
+.app.is-narrow .search-dialog {
+  padding-top: 12px;
+}
+
+.app.is-narrow .search-card {
+  width: calc(100% - 16px);
+  max-height: calc(100% - 24px);
+}
+
 /* A picture takes its place in the note's flow. The picture is the widget
    itself, so the caret before or after it stands at the picture's own edge.
    The border counts inside the line's width, so the picture can never be wider
@@ -1037,7 +1133,7 @@ textarea {
   vertical-align: top;
   box-sizing: border-box;
   max-width: min(100%, 560px);
-  max-height: 360px;
+  max-height: min(360px, 60vh);
   margin: 2px 0;
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -1378,4 +1474,53 @@ textarea {
   height: 15px;
   accent-color: var(--accent);
   --app-region: no-drag;
+}
+
+/* Narrow windows switch the settings card from a left rail to a compact top bar
+   so every section stays readable down to the 280px minimum width. */
+@media (max-width: 520px) {
+  .settings-panel {
+    flex-direction: column;
+    width: calc(100% - 16px);
+    height: calc(100% - 16px);
+  }
+
+  .settings-nav {
+    width: auto;
+    flex: 0 0 auto;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    padding: 8px;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .settings-title {
+    display: none;
+  }
+
+  .settings-nav-item {
+    padding: 4px 7px;
+    font-size: 12px;
+  }
+
+  .settings-done {
+    margin-top: 0;
+    margin-left: auto;
+    padding: 3px 8px;
+  }
+
+  .settings-body {
+    padding: 12px 14px 14px;
+  }
+
+  .settings-label {
+    white-space: normal;
+  }
+
+  .settings-path-line {
+    flex-wrap: wrap;
+  }
 }

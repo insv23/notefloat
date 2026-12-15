@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/egoist/mygo"
 
@@ -39,6 +40,13 @@ type Settings struct {
 	// draws a folded block as the note's own text cut at that height, so the
 	// number holds whatever the note wraps to.
 	FoldLines int `json:"foldLines"`
+	// CompactMode remembers whether the panel is in its compact floating-note
+	// frame or its regular frame.
+	CompactMode bool `json:"compactMode,omitempty"`
+	// NormalBounds remembers the panel's position and size in regular mode.
+	NormalBounds *WindowBounds `json:"normalBounds,omitempty"`
+	// CompactBounds remembers the panel's position and size in compact mode.
+	CompactBounds *WindowBounds `json:"compactBounds,omitempty"`
 }
 
 // The sidebar the user can drag wider or narrower: narrow enough that it can be
@@ -84,6 +92,11 @@ type Preferences struct {
 	// notes is the store whose library is read from the data directory: the
 	// settings that move the directory have to make it read again.
 	notes *store.Notes
+	// Window bounds persistence state guarded by mu; see window.go.
+	boundsReady   bool
+	suppressUntil time.Time
+	boundsTimer   *time.Timer
+	boundsDirty   bool
 }
 
 func New(notes *store.Notes) *Preferences {
@@ -123,11 +136,12 @@ func (p *Preferences) accel(action string) string {
 	return p.settings.Shortcuts[action]
 }
 
-// useWindow gives Preferences the panel it sets the opacity and the level of.
+// useWindow gives Preferences the panel it sets the opacity and bounds of.
 func (p *Preferences) useWindow(panel *mygo.Window) {
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	p.panel = panel
+	p.mu.Unlock()
+	p.attachWindow(panel)
 }
 
 // useGlobal gives Preferences the way to register the global shortcut.
@@ -179,6 +193,9 @@ func mergeSettings(defaults, stored Settings) Settings {
 	if stored.FoldLines != 0 {
 		merged.FoldLines = min(max(stored.FoldLines, foldLinesMin), foldLinesMax)
 	}
+	merged.CompactMode = stored.CompactMode
+	merged.NormalBounds = cloneBounds(stored.NormalBounds)
+	merged.CompactBounds = cloneBounds(stored.CompactBounds)
 	for action, accel := range stored.Shortcuts {
 		// A shortcut of an action a version dropped stays out, so that the page
 		// binds nothing it cannot run.
@@ -264,6 +281,8 @@ func (p *Preferences) Get() (Settings, error) {
 		return Settings{}, err
 	}
 	settings := p.settings
+	settings.NormalBounds = cloneBounds(p.settings.NormalBounds)
+	settings.CompactBounds = cloneBounds(p.settings.CompactBounds)
 	settings.Shortcuts = make(map[string]string, len(p.settings.Shortcuts))
 	for action, accel := range p.settings.Shortcuts {
 		settings.Shortcuts[action] = accel

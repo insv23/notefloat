@@ -8,6 +8,7 @@
   </head>
   <body>
     <div class="app" id="app">
+      <div class="sidebar-scrim" id="sidebar-scrim" aria-hidden="true"></div>
       <aside class="sidebar">
         <div class="sidebar-head">
           <button id="toggle-sidebar" class="icon" aria-label="Toggle Sidebar">
@@ -78,6 +79,12 @@
           <button id="block-filter" class="icon" aria-label="Filter Blocks" aria-pressed="false">
             <svg viewBox="0 0 16 16" aria-hidden="true">
               <path d="M2.5 3.6h11l-4.2 5.1v4.3l-2.6 1.4V8.7z" />
+            </svg>
+          </button>
+          <button id="toggle-compact" class="icon" aria-label="Compact Mode" aria-pressed="false">
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <rect class="pip-frame" x="1.9" y="3.2" width="12.2" height="9.6" rx="1.9" />
+              <rect class="pip-inset" x="7.4" y="7.1" width="4.7" height="3.7" rx="0.9" />
             </svg>
           </button>
         </header>

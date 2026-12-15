@@ -18,6 +18,7 @@ But heynote has two pain points:
 ## What it does
 
 - **Summon and dismiss.** A global shortcut, Option-V by default, changeable in Settings.
+- **Narrow window and compact mode.** The window resizes down to 280×220, with the sidebar automatically tucking into a left overlay drawer at narrow widths; the Picture-in-Picture button beside the titlebar funnel switches between regular and compact frames, persisting both positions and sizes independently.
 - **Blocks.** One note holds several blocks, with a line of ∞∞∞ between two of them.
   - Command-Enter adds a block under the current one, Command-Shift-Enter adds one above it, and Option-Enter splits the current block at the caret.
   - Option-Up and Option-Down move a block, caret included; Command-Up and Command-Down step to the previous and the next block.

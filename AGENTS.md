@@ -50,15 +50,15 @@ build, a stale global shortcut, or a pane that no longer answers.
   conversation: "build 一下", "build 并装到本地" and the like. Changing files,
   checking them, and watching the dev app is the default; a build is a request
   of its own, never a step of a fix.
-- When the user does ask for a build: stop the dev session first (the terminal
-  found above), then raise the patch number in `mygo.config.ts` and draft that version's
-  section in `CHANGELOG_zh.md` — see 版本号 and 中英文档成对 — wait for the user to
-  review it, translate it into `CHANGELOG.md`, and run `bun run build`, which
-  writes `build/darwin-arm64/Notefloat.app`. A build is not finished until that
-  app is installed: copy it over `/Applications/Notefloat.app` and launch it,
-  without asking again, because a build the user asked for is one they want to
-  run. The dev app must not be running beside it, because the two fight over the
-  global shortcut. `go build` stays out either way: it writes a stray `notefloat`
+- When the user asks to build and install locally for testing ("build 一下",
+  "build 并装到本地", "安装到 Applications 测试" and the like): stop the dev
+  session first (the terminal found above) and quit any running installed
+  `Notefloat.app`, run `bun run build`, copy `build/darwin-arm64/Notefloat.app`
+  over `/Applications/Notefloat.app`, launch it without asking again, and remove
+  `build/` and `dist/`. A local test install does not bump the version or write
+  a changelog unless the user also asks to release. The dev app must not be
+  running beside the installed app, because the two fight over the global
+  shortcut. `go build` stays out either way: it writes a stray `notefloat`
   binary.
 - Never start a second `bun run dev`: the two dev servers fight over the dev
   port and the two apps fight over the global shortcut.
@@ -160,19 +160,20 @@ one half touches both, so a stale English file is a defect like a stale comment.
 
 ## 版本号
 
-The version lives in `mygo.config.ts` as `version`, currently `0.1.1`. It rises
-when the app is built, at no other time: the user tests every change against the
-dev server first and asks for a build only once it looks right, so a commit on
-its own leaves the number alone. At the build, the patch number goes up by one
-(0.1.1, 0.1.2, ...) so a built app traces back to the commit it was built from,
-without spending a version on a change that never ships. Raising the minor or
-major number is the user's call, never the agent's.
+The version lives in `mygo.config.ts` as `version`. It rises when a release is
+prepared, at no other time: the user tests changes first (via the dev server or
+a local test install into `/Applications`) and asks for a release only once it
+looks right, so a commit or test install on its own leaves the number alone. At
+the release, the patch number goes up by one (0.2.0, 0.2.1, ...) so a shipped
+release traces back to the commit it was built from, without spending a version
+on a change that never ships. Raising the minor or major number is the user's
+call, never the agent's.
 
-The same build writes that version's section in `CHANGELOG_zh.md` first: the
+The same release writes that version's section in `CHANGELOG_zh.md` first: the
 version and date, then what a user notices, grouped as 新增, 变更, 修复 and 移除,
 newest section first. Read it off the diff since the last version and leave out
 internal work nobody can see. The user reviews that section, and `CHANGELOG.md`
-receives its translation — see 中英文档成对. A build without its section leaves
+receives its translation — see 中英文档成对. A release without its section leaves
 the changelog claiming a version the app never had.
 
 ## 发布
@@ -202,9 +203,12 @@ looks fine until it uploads. The one-off way through, when no tab is open:
 
     git -c http.proxy=http://127.0.0.1:7897 push origin main
 
-A release is a build plus the same files on GitHub, in this order:
+A release only builds the disk image and publishes it to GitHub — it must **not**
+overwrite or reinstall `/Applications/Notefloat.app` or relaunch the local app,
+because local installation is handled separately during testing. Follow this order:
 
-    # 1. the build and the install, as Running and 版本号 describe
+    # 1. bump version in mygo.config.ts, draft CHANGELOG_zh.md -> user review ->
+    #    translate CHANGELOG.md, commit, then build the disk image (no local install)
     bun run build
 
     # 2. the asset name carries no space, so the download URL needs no escaping
@@ -223,7 +227,7 @@ A release is a build plus the same files on GitHub, in this order:
     #    first-launch note below it is appended to that file by hand
     awk '/^## <version>/{on=1; next} /^## /{on=0} on' CHANGELOG.md > /tmp/notefloat-notes.md
 
-    # 6. the release, its disk image and its checksum
+    # 6. the release, its disk image and its checksum (remove build/ and dist/ afterwards)
     gh release create v<version> --title "Notefloat <version>" \
       --notes-file /tmp/notefloat-notes.md \
       build/darwin-arm64/Notefloat-<version>-arm64.dmg \

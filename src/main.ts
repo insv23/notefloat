@@ -34,7 +34,9 @@ const searchDialogHost = $("#search-dialog");
 const openSearchButton = $("#open-search");
 const openSearchKey = $("#open-search-key");
 const sidebarResizer = $("#sidebar-resizer");
+const sidebarScrim = $("#sidebar-scrim");
 const blockFilterButton = $<HTMLButtonElement>("#block-filter");
+const compactButton = $<HTMLButtonElement>("#toggle-compact");
 
 const library = createLibrary();
 const bindings = createBindings();
@@ -109,23 +111,62 @@ function flash(text: string) {
 }
 
 // The sidebar the user can drag: the range the settings store, and the room the
-// note keeps, so that a narrow panel never squeezes the note shut.
+// note keeps, so that a narrow panel never squeezes the note shut. Below
+// NARROW_WIDTH the docked sidebar yields the full width to the note and opens
+// as an overlay drawer instead.
 const SIDEBAR_MIN = 50;
 const SIDEBAR_MAX = 360;
 const SIDEBAR_DEFAULT = 200;
 const NOTE_MIN = 260;
+const NARROW_WIDTH = 480;
+const DRAWER_MIN = 180;
+const DRAWER_MAX = 280;
+const DRAWER_GUTTER = 44;
 
 /** sidebarWidth is the width the user dragged to; what is drawn is that, clamped
  * to the room the panel has now. */
 let sidebarWidth = SIDEBAR_DEFAULT;
+let isNarrow = false;
+let drawerOpen = false;
+let compactBusy = false;
 
 function clampSidebarWidth(width: number): number {
   const room = Math.max(SIDEBAR_MIN, app.clientWidth - NOTE_MIN);
   return Math.round(Math.min(Math.max(width, SIDEBAR_MIN), Math.min(SIDEBAR_MAX, room)));
 }
 
+function clampDrawerWidth(): number {
+  const preferred = Math.min(Math.max(sidebarWidth, DRAWER_MIN), DRAWER_MAX);
+  const available = Math.max(160, app.clientWidth - DRAWER_GUTTER);
+  return Math.round(Math.min(preferred, available));
+}
+
 function applySidebarWidth() {
   app.style.setProperty("--sidebar-width", `${clampSidebarWidth(sidebarWidth)}px`);
+  app.style.setProperty("--drawer-width", `${clampDrawerWidth()}px`);
+}
+
+function closeDrawer() {
+  if (!drawerOpen) return;
+  drawerOpen = false;
+  app.classList.remove("drawer-open");
+}
+
+function applyLayout() {
+  const narrow = app.clientWidth > 0 && app.clientWidth < NARROW_WIDTH;
+  if (narrow !== isNarrow) {
+    isNarrow = narrow;
+    drawerOpen = false;
+  }
+  app.classList.toggle("is-narrow", isNarrow);
+  app.classList.toggle("drawer-open", isNarrow && drawerOpen);
+  applySidebarWidth();
+}
+
+function applyCompact() {
+  const compact = Boolean(settings?.compactMode);
+  compactButton.setAttribute("aria-pressed", String(compact));
+  setTooltip(compactButton, compact ? "Exit Compact Mode" : "Compact Mode");
 }
 
 /** setupSidebarResizer drags the sidebar's edge. The drag only moves the CSS
@@ -166,17 +207,24 @@ function setupSidebarResizer() {
     saveWidth();
   });
   // A window narrower than the sidebar was dragged for takes room from it, and
-  // gives it back when it grows: the width the user chose is kept either way.
-  window.addEventListener("resize", applySidebarWidth);
+  // below NARROW_WIDTH turns the sidebar into an overlay drawer; widening back
+  // restores the user's docked sidebar and chosen width.
+  window.addEventListener("resize", applyLayout);
 }
 
 function applySidebar() {
   sidebarWidth = settings.sidebarWidth || SIDEBAR_DEFAULT;
   app.classList.toggle("no-sidebar", settings.sidebarHidden);
-  applySidebarWidth();
+  applyLayout();
 }
 
 function toggleSidebar() {
+  if (isNarrow) {
+    drawerOpen = !drawerOpen;
+    app.classList.toggle("drawer-open", drawerOpen);
+    if (!drawerOpen) view?.focus();
+    return;
+  }
   settings.sidebarHidden = !settings.sidebarHidden;
   applySidebar();
   void Preferences.setSidebarHidden(settings.sidebarHidden);
@@ -200,11 +248,13 @@ function applySettings(next: Settings) {
   settings = next;
   bindings.set(settings);
   applySidebar();
+  applyCompact();
   renderChrome();
   view?.setFoldLimit(settings.foldLines);
 }
 
 async function openNote(id: string) {
+  closeDrawer();
   const mine = ++openToken;
   await save.flush();
   if (mine !== openToken) return;
@@ -331,6 +381,7 @@ async function togglePin(id: string) {
 }
 
 function openSettings() {
+  closeDrawer();
   noteSearch?.close();
   // The editor would keep taking keystrokes under the overlay.
   (document.activeElement as HTMLElement | null)?.blur();
@@ -365,6 +416,7 @@ function runAction(action: string) {
 
 /** openNoteSearch shows the search of every note over the panel. */
 function openNoteSearch() {
+  closeDrawer();
   noteSearch.open();
 }
 
@@ -401,6 +453,19 @@ titleEl.addEventListener("keydown", (event) => {
 
 document.addEventListener("keydown", (event) => {
   if (settingsUI?.isOpen()) return;
+  if (
+    isNarrow &&
+    drawerOpen &&
+    event.key === "Escape" &&
+    !noteSearch?.isOpen() &&
+    !(event.target instanceof HTMLInputElement)
+  ) {
+    event.preventDefault();
+    event.stopPropagation();
+    closeDrawer();
+    view?.focus();
+    return;
+  }
   const action = bindings.actionOf(event);
   if (!action) return;
   // The search dialog holds the keyboard: the only key it passes on is the one
@@ -415,6 +480,10 @@ newNoteButton.addEventListener("click", () => void addNote());
 newFolderButton.addEventListener("click", () => void addFolder());
 toggleSidebarButton.addEventListener("click", toggleSidebar);
 showSidebarButton.addEventListener("click", toggleSidebar);
+sidebarScrim.addEventListener("click", () => {
+  closeDrawer();
+  view?.focus();
+});
 openSearchButton.addEventListener("click", openNoteSearch);
 blockFilterButton.addEventListener("click", () => {
   showUnfinished = !showUnfinished;
@@ -422,10 +491,28 @@ blockFilterButton.addEventListener("click", () => {
   // The press was about reading, so the note keeps the keyboard.
   view?.focus();
 });
+compactButton.addEventListener("click", () => {
+  if (compactBusy) return;
+  compactBusy = true;
+  void (async () => {
+    try {
+      closeDrawer();
+      const next = await Preferences.toggleCompactMode();
+      settings.compactMode = next;
+      applyCompact();
+      view?.focus();
+    } catch (err) {
+      report(`Compact mode failed: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      compactBusy = false;
+    }
+  })();
+});
 
 // The panel is hidden rather than closed, so the page keeps its state; the
 // caret has to be put back by hand once it appears again.
 events.panelShown.on(() => {
+  applyLayout();
   if (settingsUI?.isOpen()) return;
   if (noteSearch?.isOpen()) {
     noteSearch.focus();
@@ -441,6 +528,7 @@ events.panelShown.on(() => {
 // Hiding writes the note at once, instead of waiting out the debounce would:
 // the user can hide the panel and quit right after.
 events.panelHidden.on(() => {
+  closeDrawer();
   hideTooltip();
   void save.flush();
 });
@@ -481,6 +569,7 @@ async function boot() {
     renderChrome();
   });
   applySidebar();
+  applyCompact();
   renderChrome();
   renderSidebarNow();
   await openNote(await Notes.lastOpen());
