@@ -12,7 +12,7 @@ import { blockView } from "./widgets";
 const NEW_BLOCK = `\n${SEPARATOR}\n`;
 
 /** markOf is the separator line that closes a block, marks and all. */
-const markOf = (block: Block) => separatorMark({ done: block.done, folded: block.folded });
+const markOf = (block: Block) => separatorMark({ done: block.done });
 
 /** ownEdit marks a change the editor made after checking it itself: a picture's
  * path travels with its block when blocks move, and the filter that keeps a
@@ -75,7 +75,7 @@ export function goToBlock(view: EditorView, step: -1 | 1): boolean {
   const { state } = view;
   const found = blocks(state.doc);
   const head = state.selection.main.head;
-  const index = found.findIndex((block) => head >= block.from && head <= block.to);
+  const index = found.findIndex((block) => head >= block.from && head <= (block.separator === null ? block.to : state.doc.lineAt(block.separator).to));
   const to = index + step;
   if (index < 0 || to < 0 || to >= found.length) return false;
   view.dispatch({ selection: EditorSelection.cursor(found[to]!.from), scrollIntoView: true });
@@ -113,7 +113,7 @@ export function moveVertical(view: EditorView, forward: boolean, extend: boolean
       const edge = view.moveToLineBoundary(range, forward);
       if (edge.head === range.head) return false;
       target = edge;
-    } else if (adjacent.folded) {
+    } else if (adjacent.done) {
       target = EditorSelection.cursor(forward ? adjacent.from : adjacent.to);
     } else if (landed.from === adjacent.from) {
       target = moved;
@@ -153,10 +153,13 @@ export function moveBlock(view: EditorView, step: -1 | 1): boolean {
   const { state } = view;
   const head = state.selection.main.head;
   const found = blocks(state.doc);
-  const index = found.findIndex((block) => head >= block.from && head <= block.to);
+  const index = found.findIndex((block) => head >= block.from && head <= (block.separator === null ? block.to : state.doc.lineAt(block.separator).to));
   const other = index + step;
   if (index < 0 || other < 0 || other >= found.length) return false;
   const here = found[index]!;
+  // Moving the trailing empty block upward would leave an empty block behind
+  // and cause trailingBlock to append yet another empty block at the bottom.
+  if (here.separator === null && state.doc.sliceString(here.from, here.to).trim() === "") return false;
   const there = found[other]!;
   const upper = step < 0 ? there : here;
   const lower = step < 0 ? here : there;
@@ -186,6 +189,7 @@ export function toggleTodo(view: EditorView): boolean {
   const head = state.selection.main.head;
   const line = state.doc.lineAt(head);
   const kind = lineKind(line.text);
+  if (kind.kind === "picture" || kind.kind === "separator") return false;
   if (kind.kind === "todo") {
     view.dispatch({
       changes: { from: line.from, to: line.from + kind.prefix, insert: "" },
@@ -216,61 +220,65 @@ export function toggleLineCheck(view: EditorView): boolean {
   return true;
 }
 
-/** setMarks writes what a block is kept as onto the separator that closes it.
- * The note's last block has no separator, and so nothing to write. */
-function setMarks(view: EditorView, block: Block, marks: { done: boolean; folded: boolean }): boolean {
+/** setMarks writes whether a block is finished onto the separator that closes
+ * it. The note's last block has no separator, and so nothing to write. */
+function setMarks(view: EditorView, block: Block, marks: { done: boolean }): boolean {
   if (block.separator === null) return false;
   const line = view.state.doc.lineAt(block.separator);
   view.dispatch({ changes: { from: line.from, to: line.to, insert: separatorMark(marks) } });
   return true;
 }
 
-/** toggleBlockDone finishes the block the caret is in, as ⌘D does, or opens it
- * again: the block dims as a whole, and its text stays the text it was. */
-export function toggleBlockDone(view: EditorView): boolean {
-  const { doc, selection } = view.state;
-  const block = blockAt(doc, selection.main.head);
-  return setMarks(view, block, { done: !block.done, folded: block.folded });
-}
-
-/** toggleBlockFold folds the block the caret is in away, as ⌘B does, or draws it
- * whole again. A folded block is the note read back, cut at the fold height: the
- * mark says folded whatever the block's height, and the height the settings hold
- * is what decides how much of it is drawn. */
-export function toggleBlockFold(view: EditorView): boolean {
-  const { doc, selection } = view.state;
-  const block = blockAt(doc, selection.main.head);
-  if (block.folded) return setMarks(view, block, { done: block.done, folded: false });
-  if (block.separator === null) return false;
-  const line = doc.lineAt(block.separator);
-  const mark = separatorMark({ done: block.done, folded: true });
-  // A folded block is a reading view: the caret cannot stand in one, so folding
-  // the block the caret is in takes it down to the block below. The selection
-  // names a place in the document the change leaves, so the start of the block
-  // under the rewritten separator is counted from its length.
+/** duplicateLine copies the current line (or every line spanned by the
+ * selection) directly below itself, keeping the caret or selection at the
+ * matching offset in the copy. Separator lines are skipped so duplicating
+ * lines never manufactures stray blocks. */
+export function duplicateLine(view: EditorView): boolean {
+  const { state } = view;
+  const range = state.selection.main;
+  const startLine = state.doc.lineAt(range.from);
+  const endPos =
+    !range.empty && range.to > range.from && state.doc.lineAt(range.to).from === range.to ? range.to - 1 : range.to;
+  const endLine = state.doc.lineAt(endPos);
+  const lines: string[] = [];
+  for (let number = startLine.number; number <= endLine.number; number++) {
+    const text = state.doc.line(number).text;
+    if (!isSeparator(text)) lines.push(text);
+  }
+  if (lines.length === 0) return false;
+  const insert = `\n${lines.join("\n")}`;
+  const stripped = lines.length !== endLine.number - startLine.number + 1;
+  const selection = stripped
+    ? EditorSelection.range(endLine.to + 1, endLine.to + insert.length)
+    : range.empty
+      ? EditorSelection.cursor(range.head + insert.length)
+      : EditorSelection.range(range.anchor + insert.length, range.head + insert.length);
   view.dispatch({
-    changes: { from: line.from, to: line.to, insert: mark },
-    selection: EditorSelection.cursor(line.from + mark.length + 1),
+    changes: { from: endLine.to, insert },
+    selection,
+    annotations: ownEdit.of(true),
+    scrollIntoView: true,
   });
   return true;
 }
 
-/** foldAllBlocks folds every block of the note, as ⌘⇧B does, or draws them all
- * whole again: one folded block anywhere means the press opens the note up. The
- * block the caret stands in is the one block left drawn whole, because a caret
- * cannot wait inside a fold. */
-export function foldAllBlocks(view: EditorView): boolean {
-  const { state } = view;
-  const found = blocks(state.doc);
-  const fold = !found.some((block) => block.folded);
-  const changes = found
-    .filter((block) => block.separator !== null && block.folded !== fold)
-    .map((block) => {
-      const line = state.doc.lineAt(block.separator!);
-      return { from: line.from, to: line.to, insert: separatorMark({ done: block.done, folded: fold }) };
-    });
-  if (changes.length === 0) return true;
-  view.dispatch({ changes });
+/** toggleBlockDone finishes the block the caret is in, as ⌘D does, or opens it
+ * again: a finished block dims and folds away once the caret leaves it, so
+ * marking a block done moves the caret down to the block below. */
+export function toggleBlockDone(view: EditorView): boolean {
+  const { doc, selection } = view.state;
+  const block = blockAt(doc, selection.main.head);
+  if (block.done) return setMarks(view, block, { done: false });
+  if (block.separator === null) return false;
+  const line = doc.lineAt(block.separator);
+  const mark = separatorMark({ done: true });
+  const nextDocLen = doc.length + (mark.length - (line.to - line.from));
+  const below = Math.min(nextDocLen, line.from + mark.length + 1);
+  view.dispatch({
+    changes: { from: line.from, to: line.to, insert: mark },
+    selection: EditorSelection.cursor(below),
+    scrollIntoView: true,
+  });
   return true;
 }
 
@@ -380,7 +388,7 @@ function deleteEmptyBlock(view: EditorView): boolean {
   if (found.length === 1) return false;
   if (index === found.length - 1) {
     const separator = state.doc.lineAt(range.from - 1);
-    view.dispatch({ selection: EditorSelection.cursor(separator.from - 1), scrollIntoView: true });
+    view.dispatch({ selection: EditorSelection.cursor(Math.max(0, separator.from - 1)), scrollIntoView: true });
     return true;
   }
   // The block goes, and the separator that closed it with it.

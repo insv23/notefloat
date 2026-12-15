@@ -4,12 +4,15 @@
 // changes that reach past the page in place.
 import { Preferences, events, type AppInfo, type Settings, type ShortcutDef } from "./mygo";
 import { accelFromEvent, formatAccel, hasModifier, isModifierKey } from "./shortcuts";
+import { setTooltip } from "./tooltip";
 
 export type SettingsSection = "general" | "shortcuts" | "appearance" | "about";
 
 export interface SettingsCallbacks {
   /** A setting changed: the panel follows it. */
   onSettings(settings: Settings): void;
+  /** Flush any pending note edits before moving or copying the notes directory. */
+  beforeDataDirChange?(): Promise<void>;
   /** The notes moved to another directory and have to be read again. */
   onDataDirChanged(): void;
   /** The settings closed: the panel takes the keyboard back. */
@@ -79,6 +82,7 @@ export function createSettings(host: HTMLElement, callbacks: SettingsCallbacks):
     nav.append(button);
   }
   const done = el("button", "settings-done", "Done");
+  setTooltip(done, "Close Settings", "⎋");
   done.addEventListener("click", () => close());
   nav.append(done);
 
@@ -119,6 +123,7 @@ export function createSettings(host: HTMLElement, callbacks: SettingsCallbacks):
     }
     await refresh();
   });
+  setTooltip(loginBox, "Launch Notefloat at login");
   loginRow.side.append(loginBox);
   general.append(loginRow.row);
 
@@ -127,7 +132,9 @@ export function createSettings(host: HTMLElement, callbacks: SettingsCallbacks):
   const dirRow = el("div", "settings-row settings-row-stacked");
   const dirPath = el("code", "settings-path");
   const changeDir = el("button", "settings-button", "Change…");
+  setTooltip(changeDir, "Choose Notes Folder");
   const reveal = el("button", "settings-button", "Reveal");
+  setTooltip(reveal, "Show in Finder");
   const dirLine = el("div", "settings-path-line");
   dirLine.append(dirPath, changeDir, reveal);
   dirRow.append(el("span", "settings-label", "Save location"), dirLine);
@@ -136,6 +143,7 @@ export function createSettings(host: HTMLElement, callbacks: SettingsCallbacks):
   changeDir.addEventListener("click", async () => {
     changeDir.disabled = true;
     try {
+      await callbacks.beforeDataDirChange?.();
       const before = await Preferences.get();
       const after = await Preferences.chooseDataDir();
       callbacks.onSettings(after);
@@ -163,6 +171,7 @@ export function createSettings(host: HTMLElement, callbacks: SettingsCallbacks):
   // would otherwise touch.
   const shortcutFoot = el("div", "settings-page-foot");
   const resetAll = el("button", "settings-button", "Reset All");
+  setTooltip(resetAll, "Reset all shortcuts to defaults");
   shortcutFoot.append(resetAll);
   shortcuts.append(shortcutFoot);
 
@@ -176,16 +185,17 @@ export function createSettings(host: HTMLElement, callbacks: SettingsCallbacks):
         const label = el("span", "settings-label", def.label);
         const side = el("div", "settings-value");
         const key = el("button", "key-button", formatAccel(settings.shortcuts[def.action] ?? def.default));
+        setTooltip(key, "Click to change shortcut");
         const error = el("span", "settings-error");
         const reset = el("button", "settings-icon", "↺");
-        reset.title = "Reset to " + formatAccel(def.default);
+        setTooltip(reset, "Reset to default", formatAccel(def.default));
         reset.addEventListener("click", async () => {
           try {
             await Preferences.resetShortcut(def.action);
+            await refresh();
           } catch (err) {
             error.textContent = message(err);
           }
-          await refresh();
         });
         key.addEventListener("click", () => startRecording(def.action, key, error));
         side.append(key, reset);
@@ -198,6 +208,7 @@ export function createSettings(host: HTMLElement, callbacks: SettingsCallbacks):
   const stopRecording = (restore = true) => {
     if (!recording) return;
     recording.button.classList.remove("recording");
+    setTooltip(recording.button, "Click to change shortcut");
     if (restore) recording.button.textContent = recording.previous;
     recording = null;
     // The system may have the shortcut in hand again: a recording of the key it
@@ -223,6 +234,7 @@ export function createSettings(host: HTMLElement, callbacks: SettingsCallbacks):
     recording = { action, button, error, previous: button.textContent ?? "" };
     error.textContent = "";
     button.textContent = "Press keys…";
+    setTooltip(button, "Press keys · Esc to cancel");
     button.classList.add("recording");
     void Preferences.setRecording(true).catch(() => {});
   };
@@ -313,13 +325,23 @@ export function createSettings(host: HTMLElement, callbacks: SettingsCallbacks):
   };
   const applyOpacity = (percent: number) => {
     showOpacity(percent);
+    if (shownSettings) shownSettings.opacity = percent / 100;
     window.clearTimeout(opacityTimer);
     // The panel follows the slider while it moves; settings.json keeps the
     // value the user stopped at.
-    opacityTimer = window.setTimeout(() => void Preferences.setOpacity(percent / 100), 180);
+    opacityTimer = window.setTimeout(() => {
+      opacityTimer = 0;
+      void Preferences.setOpacity(percent / 100);
+    }, 180);
   };
   opacity.addEventListener("input", () => applyOpacity(Number(opacity.value)));
-  opacity.addEventListener("change", () => void Preferences.setOpacity(Number(opacity.value) / 100));
+  opacity.addEventListener("change", () => {
+    window.clearTimeout(opacityTimer);
+    opacityTimer = 0;
+    const value = Number(opacity.value) / 100;
+    if (shownSettings) shownSettings.opacity = value;
+    void Preferences.setOpacity(value);
+  });
 
   const foldRow = sliderRow("Fold Height");
   const fold = el("input", "slider");
@@ -375,7 +397,7 @@ export function createSettings(host: HTMLElement, callbacks: SettingsCallbacks):
     defs = list;
     loginBox.checked = settings.openAtLogin;
     dirPath.textContent = info.dataDir;
-    dirPath.title = info.dataDir;
+    setTooltip(dirPath, info.dataDir);
     renderShortcuts(settings);
     const percent = Math.round(settings.opacity * 100);
     opacity.value = String(percent);
@@ -394,6 +416,11 @@ export function createSettings(host: HTMLElement, callbacks: SettingsCallbacks):
   }
 
   function close() {
+    if (opacityTimer) {
+      window.clearTimeout(opacityTimer);
+      opacityTimer = 0;
+      void Preferences.setOpacity(Number(opacity.value) / 100);
+    }
     stopRecording();
     host.hidden = true;
     callbacks.onClose();

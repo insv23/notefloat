@@ -3,7 +3,8 @@
 // picture path and a ∞∞∞ line into what the user sees. The document stays the
 // note file's text, so nothing has to be written back.
 import { Decoration, EditorView, layer, RectangleMarker, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from "@codemirror/view";
-import { EditorSelection, Facet, RangeSet, StateEffect, StateField, type EditorState, type Range, type Text } from "@codemirror/state";
+import { EditorSelection, Facet, RangeSet, StateEffect, StateField, type EditorState, type Range } from "@codemirror/state";
+import { setTooltip } from "../tooltip";
 import { blocks, flipTodoCheck, lineKind } from "./model";
 
 /** PictureSource turns the path a note holds into what the page loads and what
@@ -29,7 +30,9 @@ class TodoWidget extends WidgetType {
     box.type = "checkbox";
     box.className = "cm-todo-check";
     box.checked = this.done;
-    box.setAttribute("aria-label", this.done ? "Mark as not done" : "Mark as done");
+    const label = this.done ? "Mark as not done" : "Mark as done";
+    box.setAttribute("aria-label", label);
+    setTooltip(box, label);
     // The press must not take the caret out of the line beside it.
     box.addEventListener("mousedown", (event) => event.preventDefault());
     box.addEventListener("change", () => {
@@ -76,7 +79,7 @@ class PictureWidget extends WidgetType {
     img.className = "cm-picture";
     img.src = this.url;
     img.alt = this.path.split("/").pop() ?? "Picture";
-    img.title = this.whole;
+    setTooltip(img, this.whole);
     img.draggable = false;
     // A press puts the caret at the nearer end of the picture, before or after
     // the path: the two places a delete acts on the picture from.
@@ -191,14 +194,24 @@ export const noteView = StateField.define<NoteView>({
  * The browser holds such a run whole and pushes it to the next line even when the
  * line it left had room, so each one is marked to break anywhere and fill the
  * line it starts on. */
-function markLongTokens(doc: Text): DecorationSet {
+function markLongTokens(view: EditorView): DecorationSet {
   const marks: Range<Decoration>[] = [];
-  for (let number = 1; number <= doc.lines; number++) {
-    const line = doc.line(number);
-    const run = /\S{24,}/gu;
-    for (let found = run.exec(line.text); found; found = run.exec(line.text)) {
-      const from = line.from + found.index;
-      marks.push(Decoration.mark({ class: "cm-long-token" }).range(from, from + found[0].length));
+  const doc = view.state.doc;
+  const seen = new Set<number>();
+  for (const { from, to } of view.visibleRanges) {
+    const first = doc.lineAt(from).number;
+    const last = doc.lineAt(to).number;
+    for (let number = first; number <= last; number++) {
+      if (seen.has(number)) continue;
+      seen.add(number);
+      const line = doc.line(number);
+      const kind = lineKind(line.text);
+      if (kind.kind === "separator" || kind.kind === "picture") continue;
+      const run = /\S{24,}/gu;
+      for (let found = run.exec(line.text); found; found = run.exec(line.text)) {
+        const start = line.from + found.index;
+        marks.push(Decoration.mark({ class: "cm-long-token" }).range(start, start + found[0].length));
+      }
     }
   }
   return Decoration.set(marks, true);
@@ -211,11 +224,13 @@ export const longTokens = ViewPlugin.fromClass(
     decorations: DecorationSet;
 
     constructor(view: EditorView) {
-      this.decorations = markLongTokens(view.state.doc);
+      this.decorations = markLongTokens(view);
     }
 
     update(update: ViewUpdate) {
-      if (update.docChanged) this.decorations = markLongTokens(update.state.doc);
+      if (update.docChanged || update.viewportChanged) {
+        this.decorations = markLongTokens(update.view);
+      }
     }
   },
   { decorations: (plugin) => plugin.decorations },
@@ -331,15 +346,14 @@ function buildBlocks(state: EditorState, limit: number, filter: BlockFilter): Bl
       keepsAway(block.from, closesAt);
       continue;
     }
-    // A folded block is the note read back, and the text under the fold comes
-    // back the moment the caret steps into it.
-    if (block.folded && !touched(block.from, block.to)) {
+    // A finished block dims and folds away while the caret is elsewhere, and
+    // opens back up into editable text as soon as the caret enters it.
+    if (block.done && !touched(block.from, block.to)) {
       const text = doc.sliceString(block.from, block.to);
-      all.push(Decoration.replace({ block: true, widget: new FoldView(text, block.done, limit, source) }).range(block.from, block.to));
+      all.push(Decoration.replace({ block: true, widget: new FoldView(text, true, limit, source) }).range(block.from, block.to));
       continue;
     }
-    // What is left is the block drawn as the note writes it: folded or open, a
-    // finished block keeps the dim that says so.
+    // A finished block opened by the caret stays dimmed as a whole.
     if (!block.done) continue;
     for (let number = doc.lineAt(block.from).number; number <= doc.lineAt(block.to).number; number++) {
       all.push(Decoration.line({ class: "cm-block-done" }).range(doc.line(number).from));
@@ -378,7 +392,7 @@ export const foldSpring = layer({
     const left = view.scrollDOM.clientWidth - SPRING_RIGHT_OFFSET;
 
     for (const block of blocks(state.doc)) {
-      if (!block.folded || !touched(block.from, block.to)) continue;
+      if (!block.done || !touched(block.from, block.to)) continue;
       const start = docOffset + view.lineBlockAt(block.from).top + SPRING_INSET;
       const end = docOffset + view.lineBlockAt(block.to).bottom - SPRING_INSET;
       const span = end - start;

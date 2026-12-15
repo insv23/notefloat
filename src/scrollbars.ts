@@ -13,17 +13,41 @@ const layer = document.createElement("div");
 layer.className = "scrollbar-layer";
 
 const thumbs = new WeakMap<Element, HTMLElement>();
+const thumbOwners = new Map<HTMLElement, WeakRef<Element>>();
 const hideTimers = new WeakMap<Element, number>();
 const showing = new Set<Element>();
 let frame = 0;
 
+function removeThumb(scroller: Element, thumb: HTMLElement) {
+  showing.delete(scroller);
+  thumbs.delete(scroller);
+  thumbOwners.delete(thumb);
+  thumb.remove();
+}
+
+function pruneDisconnectedThumbs() {
+  for (const [thumb, ref] of thumbOwners) {
+    const owner = ref.deref();
+    if (!owner || !owner.isConnected) {
+      if (owner) {
+        showing.delete(owner);
+        thumbs.delete(owner);
+      }
+      thumbOwners.delete(thumb);
+      thumb.remove();
+    }
+  }
+}
+
 function thumbFor(scroller: Element): HTMLElement {
   let thumb = thumbs.get(scroller);
   if (!thumb) {
+    pruneDisconnectedThumbs();
     thumb = document.createElement("div");
     thumb.className = "scrollbar-thumb";
     layer.append(thumb);
     thumbs.set(scroller, thumb);
+    thumbOwners.set(thumb, new WeakRef(scroller));
   }
   return thumb;
 }
@@ -59,8 +83,7 @@ function tick() {
     // A re-rendered sidebar leaves its old scroller in the set with nothing on
     // screen to point at.
     if (!scroller.isConnected) {
-      showing.delete(scroller);
-      thumb.remove();
+      removeThumb(scroller, thumb);
       continue;
     }
     place(scroller, thumb);
@@ -85,8 +108,13 @@ export function watchScrollbars() {
       hideTimers.set(
         scroller,
         window.setTimeout(() => {
+          const thumb = thumbs.get(scroller);
+          if (!scroller.isConnected && thumb) {
+            removeThumb(scroller, thumb);
+            return;
+          }
           showing.delete(scroller);
-          thumbs.get(scroller)?.classList.remove("is-visible");
+          thumb?.classList.remove("is-visible");
         }, HIDE_DELAY),
       );
     },

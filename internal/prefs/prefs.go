@@ -193,24 +193,37 @@ func mergeSettings(defaults, stored Settings) Settings {
 	return merged
 }
 
-// freeDefaultKeys gives every default key back to the action it belongs to. A
-// later version can add an action whose default is a key an older settings.json
-// had bound to something else: without this, one press would run both, and the
-// row that shows the new default would be a lie.
+// freeDefaultKeys resolves collisions where two actions end up holding the
+// same key after an upgrade adds a new default shortcut. A user-rebound key
+// that no other action holds is kept as-is, even if it happens to match another
+// action's built-in default.
 func freeDefaultKeys(settings *Settings) {
-	owner := make(map[string]string, len(shortcutDefs))
-	for _, def := range shortcutDefs {
-		owner[shortcutKey(def.Default)] = def.Action
-	}
-	for action, accel := range settings.Shortcuts {
-		def, known := shortcutDef(action)
-		if !known || strings.EqualFold(accel, def.Default) {
-			continue
+	for range len(shortcutDefs) {
+		holders := make(map[string][]string, len(settings.Shortcuts))
+		for action, accel := range settings.Shortcuts {
+			key := shortcutKey(accel)
+			if key == "" {
+				continue
+			}
+			holders[key] = append(holders[key], action)
 		}
-		if owner[shortcutKey(accel)] == "" {
-			continue
+		changed := false
+		for _, actions := range holders {
+			if len(actions) <= 1 {
+				continue
+			}
+			for _, action := range actions {
+				def, known := shortcutDef(action)
+				if !known || shortcutKey(settings.Shortcuts[action]) == shortcutKey(def.Default) {
+					continue
+				}
+				settings.Shortcuts[action] = def.Default
+				changed = true
+			}
 		}
-		settings.Shortcuts[action] = def.Default
+		if !changed {
+			return
+		}
 	}
 }
 

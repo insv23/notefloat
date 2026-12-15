@@ -11,22 +11,40 @@ export type Saver = {
   flush: () => Promise<void>;
 };
 
-export function createSaver(write: () => Promise<void>): Saver {
+export function createSaver(write: () => Promise<void>, onError?: (err: unknown) => void): Saver {
   let timer = 0;
+  let inFlight: Promise<void> | null = null;
 
   function cancel() {
     window.clearTimeout(timer);
     timer = 0;
   }
 
+  async function run(): Promise<void> {
+    const previous = inFlight;
+    const current = (async () => {
+      if (previous) await previous.catch(() => {});
+      await write();
+    })();
+    inFlight = current;
+    try {
+      await current;
+    } finally {
+      if (inFlight === current) inFlight = null;
+    }
+  }
+
   return {
     schedule() {
       cancel();
-      timer = window.setTimeout(() => void write().catch(() => {}), WRITE_DELAY_MS);
+      timer = window.setTimeout(() => {
+        timer = 0;
+        void run().catch((err) => onError?.(err));
+      }, WRITE_DELAY_MS);
     },
     async flush() {
       cancel();
-      await write();
+      await run();
     },
   };
 }

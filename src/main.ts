@@ -13,6 +13,7 @@ import { createFindBar, createNoteSearch, type FindBar, type NoteSearch } from "
 import { formatAccel } from "./shortcuts";
 import { createSettings, type SettingsUI } from "./settings";
 import { renderSidebar, renameNext } from "./sidebar";
+import { hideTooltip, setTooltip, watchTooltips } from "./tooltip";
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 
@@ -43,16 +44,20 @@ let settingsUI: SettingsUI;
 /** openId is the note the editor holds: the page's one pointer at it. Go keeps
  * a copy only so that the next launch can open the same note. */
 let openId = "";
+let openToken = 0;
 let view: NoteEditor | null = null;
 let findBar: FindBar;
 let noteSearch: NoteSearch;
 
 /** save writes the note on screen: the text the editor holds and the title. */
-const save = createSaver(async () => {
-  if (!view || !openId) return;
-  // The caret goes with the text: the note opens again where it was left.
-  await Notes.save(openId, titleEl.value, view.text(), view.position());
-});
+const save = createSaver(
+  async () => {
+    if (!view || !openId) return;
+    // The caret goes with the text: the note opens again where it was left.
+    await Notes.save(openId, titleEl.value, view.text(), view.position());
+  },
+  (err) => report(`Save failed: ${err instanceof Error ? err.message : String(err)}`),
+);
 
 function renderSidebarNow() {
   renderSidebar({ pinned: pinnedEl, folders: foldersEl }, library.state(), openId, {
@@ -71,12 +76,13 @@ function renderSidebarNow() {
 
 /** renderChrome puts the key that reaches each button in its tooltip. */
 function renderChrome() {
-  settingsButton.title = `Settings (${keyOf("settings")})`;
-  newNoteButton.title = `New Note (${keyOf("newNote")})`;
-  newFolderButton.title = `New Folder (${keyOf("newFolder")})`;
-  toggleSidebarButton.title = `Hide Sidebar (${keyOf("toggleSidebar")})`;
-  showSidebarButton.title = `Show Sidebar (${keyOf("toggleSidebar")})`;
-  openSearchButton.title = `Search All Notes (${keyOf("findAll")})`;
+  setTooltip(settingsButton, "Settings", keyOf("settings"));
+  setTooltip(newNoteButton, "New Note", keyOf("newNote"));
+  setTooltip(newFolderButton, "New Folder", keyOf("newFolder"));
+  setTooltip(toggleSidebarButton, "Hide Sidebar", keyOf("toggleSidebar"));
+  setTooltip(showSidebarButton, "Show Sidebar", keyOf("toggleSidebar"));
+  setTooltip(openSearchButton, "Search All Notes", keyOf("findAll"));
+  setTooltip(sidebarResizer, "Drag to resize · Double-click to reset");
   openSearchKey.textContent = keyOf("findAll");
 }
 
@@ -186,7 +192,7 @@ let showUnfinished = false;
 
 function applyFilter() {
   blockFilterButton.setAttribute("aria-pressed", String(showUnfinished));
-  blockFilterButton.title = showUnfinished ? "Show All Blocks" : "Show Unfinished Blocks";
+  setTooltip(blockFilterButton, showUnfinished ? "Show All Blocks" : "Hide Done Blocks");
   view?.setFilter(showUnfinished ? "unfinished" : "all");
 }
 
@@ -199,12 +205,19 @@ function applySettings(next: Settings) {
 }
 
 async function openNote(id: string) {
+  const mine = ++openToken;
   await save.flush();
+  if (mine !== openToken) return;
   const [text, at] = await Promise.all([Notes.load(id), Notes.position(id)]);
-  openId = id;
-  await Notes.activate(id);
-  titleEl.value = library.find(id)?.buffer.title ?? "Untitled";
+  if (mine !== openToken) return;
+  // Flush once more in case the user kept typing while the next note was
+  // loading, before openId switches and the previous editor is destroyed.
+  await save.flush();
+  if (mine !== openToken) return;
   view?.destroy();
+  view = null;
+  openId = id;
+  titleEl.value = library.find(id)?.buffer.title ?? "Untitled";
   view = createEditor(editorHost, {
     doc: text,
     at,
@@ -220,6 +233,7 @@ async function openNote(id: string) {
   renderChrome();
   findBar.noteChanged();
   if (!settingsUI.isOpen()) view.focus();
+  await Notes.activate(id);
 }
 
 function toBase64(bytes: Uint8Array): string {
@@ -317,6 +331,7 @@ async function togglePin(id: string) {
 }
 
 function openSettings() {
+  noteSearch?.close();
   // The editor would keep taking keystrokes under the overlay.
   (document.activeElement as HTMLElement | null)?.blur();
   void settingsUI.open();
@@ -411,12 +426,24 @@ blockFilterButton.addEventListener("click", () => {
 // The panel is hidden rather than closed, so the page keeps its state; the
 // caret has to be put back by hand once it appears again.
 events.panelShown.on(() => {
-  if (!settingsUI.isOpen()) view?.focus();
+  if (settingsUI?.isOpen()) return;
+  if (noteSearch?.isOpen()) {
+    noteSearch.focus();
+    return;
+  }
+  if (findBar?.isOpen()) {
+    findBar.focus();
+    return;
+  }
+  view?.focus();
 });
 
 // Hiding writes the note at once, instead of waiting out the debounce would:
 // the user can hide the panel and quit right after.
-events.panelHidden.on(() => void save.flush());
+events.panelHidden.on(() => {
+  hideTooltip();
+  void save.flush();
+});
 
 // The tray's Settings item shows the panel and then asks for this.
 events.openSettings.on(() => openSettings());
@@ -424,11 +451,13 @@ events.openSettings.on(() => openSettings());
 async function boot() {
   watchComposition();
   watchScrollbars();
+  watchTooltips();
   setupSidebarResizer();
   const [, stored] = await Promise.all([library.load(), Preferences.get()]);
   settings = stored;
   settingsUI = createSettings(settingsHost, {
     onSettings: applySettings,
+    beforeDataDirChange: save.flush,
     onDataDirChanged() {
       window.location.reload();
     },

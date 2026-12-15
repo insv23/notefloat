@@ -5,8 +5,9 @@
 // side, and opening one puts the caret on the word. Both match plain text,
 // case-sensitively when Aa is on.
 import type { NoteEditor } from "./editor/index";
+import { imeBusy } from "./ime";
 import { Notes, type SearchHit } from "./mygo";
-import { formatAccel } from "./shortcuts";
+import { setTooltip } from "./tooltip";
 
 /** SEARCH_DELAY_MS waits out a burst of typing before the files are read. */
 const SEARCH_DELAY_MS = 160;
@@ -18,6 +19,7 @@ const CONTEXT_CHARS = 32;
 export type FindBar = {
   open: () => void;
   close: () => void;
+  focus: () => void;
   isOpen: () => boolean;
   /** noteChanged closes the bar: the next note opens with no search left. */
   noteChanged: () => void;
@@ -48,11 +50,11 @@ export function createFindBar(host: HTMLElement, options: FindBarOptions): FindB
   caseButton.type = "button";
   caseButton.className = "find-case";
   caseButton.textContent = "Aa";
-  caseButton.title = "Match Case";
+  setTooltip(caseButton, "Match Case");
   caseButton.setAttribute("aria-pressed", "false");
-  const previous = stepButton("↑", "Previous Match");
-  const next = stepButton("↓", "Next Match");
-  const closeButton = stepButton("×", "Close Find");
+  const previous = stepButton("M8 12V4M4.5 7.5 8 4l3.5 3.5", "Previous Match", "⇧↩");
+  const next = stepButton("M8 4v8M4.5 8.5 8 12l3.5-3.5", "Next Match", "↩");
+  const closeButton = stepButton("M4.5 4.5l7 7M11.5 4.5l-7 7", "Close Find", "⎋");
   host.replaceChildren(input, count, caseButton, previous, next, closeButton);
 
   let caseSensitive = false;
@@ -78,6 +80,7 @@ export function createFindBar(host: HTMLElement, options: FindBarOptions): FindB
 
   input.addEventListener("input", () => run(false));
   input.addEventListener("keydown", (event) => {
+    if (imeBusy(event)) return;
     if (event.key === "Escape") {
       event.preventDefault();
       close();
@@ -100,7 +103,6 @@ export function createFindBar(host: HTMLElement, options: FindBarOptions): FindB
 
   return {
     open: () => {
-      input.title = `Find in Note (${formatAccel(options.binding("findInNote"))})`;
       host.hidden = false;
       // A word the caret holds is what the user means to find.
       const held = options.editor()?.selectionText() ?? "";
@@ -110,6 +112,7 @@ export function createFindBar(host: HTMLElement, options: FindBarOptions): FindB
       if (input.value) run(false);
     },
     close,
+    focus: () => input.focus(),
     isOpen: () => !host.hidden,
     noteChanged: () => {
       if (!host.hidden) close();
@@ -117,13 +120,19 @@ export function createFindBar(host: HTMLElement, options: FindBarOptions): FindB
   };
 }
 
-function stepButton(glyph: string, title: string): HTMLButtonElement {
+function stepButton(pathData: string, title: string, key?: string): HTMLButtonElement {
   const button = document.createElement("button");
   button.type = "button";
   button.className = "icon";
-  button.title = title;
+  setTooltip(button, title, key);
   button.setAttribute("aria-label", title);
-  button.textContent = glyph;
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", pathData);
+  svg.append(path);
+  button.append(svg);
   return button;
 }
 
@@ -131,6 +140,7 @@ export type NoteSearch = {
   /** open shows the dialog with the query the last search held. */
   open: () => void;
   close: () => void;
+  focus: () => void;
   isOpen: () => boolean;
 };
 
@@ -184,7 +194,7 @@ export function createNoteSearch(host: HTMLElement, options: NoteSearchOptions):
   caseButton.type = "button";
   caseButton.className = "search-case";
   caseButton.textContent = "Aa";
-  caseButton.title = "Match Case";
+  setTooltip(caseButton, "Match Case");
   caseButton.setAttribute("aria-pressed", "false");
   field.append(glyph, input, caseButton);
   const list = document.createElement("div");
@@ -282,6 +292,7 @@ export function createNoteSearch(host: HTMLElement, options: NoteSearchOptions):
     timer = window.setTimeout(() => void search(), SEARCH_DELAY_MS);
   });
   input.addEventListener("keydown", (event) => {
+    if (imeBusy(event)) return;
     if (event.key === "Escape") {
       event.preventDefault();
       close();
@@ -317,13 +328,13 @@ export function createNoteSearch(host: HTMLElement, options: NoteSearchOptions):
 
   return {
     open: () => {
-      input.title = `Search All Notes (${formatAccel(options.binding("findAll"))})`;
       host.hidden = false;
       input.focus();
       input.select();
       if (input.value.trim() !== "") void search();
     },
     close,
+    focus: () => input.focus(),
     isOpen: () => !host.hidden,
   };
 }

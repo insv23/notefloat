@@ -2,6 +2,31 @@
 
 One section per build, newest first. The section lands together with the patch number in `mygo.config.ts`, so the two always agree: see 版本号 in AGENTS.md.
 
+## 0.2.0 — 2026-12-15
+
+### Added
+
+- Duplicate line: Command-Shift-D copies the current line (or every line spanned by the selection) verbatim below itself, keeping the caret and selection at the matching position in the copy. Todo check states and picture lines are preserved as-is, and the shortcut can be customized in Settings.
+- Custom floating tooltips replace the system's native `title` popovers across the sidebar, titlebar, find bar, settings panel, and note todos/pictures, with shortcut hints where applicable. Note titles show a tooltip only when truncated with an ellipsis.
+
+### Changed
+
+- Done and fold are now one action: Command-D marks the current block done, dims it, folds it automatically to the configured height, and moves the caret to the block below. Clicking or arrowing into a done block opens it temporarily with the fine vertical spring along the right gutter, and it folds back once the caret leaves; pressing Command-D again unmarks it.
+- Legacy `|folded` marks in existing note files are stripped automatically on startup while keeping `|done`.
+
+### Removed
+
+- Removed the standalone fold shortcuts Command-B (Fold/Unfold Block) and Command-Shift-B (Fold/Unfold All Blocks).
+
+### Fixed
+
+- Aligned sidebar folder row height and action button sizing so the `+` button no longer overflows the folder's hover pill; unified sidebar and find-bar action buttons to SVG icons; hid folder action buttons while renaming so they no longer cover the input.
+- Clicking Settings… from the menu bar after changing the global shortcut no longer crashes.
+- Rapidly switching notes no longer hits a save race, and save failures are reported in the titlebar; changing the notes directory flushes pending edits first; parsing legacy absolute picture paths no longer leaves an extra leading slash.
+- Finding in a note (Command-F) and jumping from Search All Notes no longer match hidden separator marks, todo prefixes, or picture paths; both search inputs now guard against IME composition Enter; case-insensitive global search no longer misaligns offsets on Unicode characters whose case folding changes byte length.
+- Fixed Backspace on an empty first block throwing an error, Option-Up on the trailing empty block spawning extra empty blocks, Command-L on a picture line, and leftover scrollbar nodes after switching notes.
+- Fixed the sidebar resizer sitting above the Settings and Search overlays; shortcut error messages now wrap cleanly onto their own line and resetting a single row no longer wipes its error immediately; custom shortcuts are no longer reset on restart when unused elsewhere, and Reset All now succeeds even when two shortcuts were swapped.
+
 ## 0.1.12 — 2026-12-08
 
 ### Added

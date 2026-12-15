@@ -140,6 +140,7 @@ func (n *Notes) loadLibrary() error {
 		n.library.Active = n.firstNote()
 	}
 	n.migrateDone()
+	n.migrateFolded()
 	return n.saveLibrary()
 }
 
@@ -195,6 +196,66 @@ func stampedDone(text string, done []bool) (string, bool) {
 			changed = true
 		}
 		block++
+	}
+	return strings.Join(lines, "\n"), changed
+}
+
+// migrateFolded removes the legacy |folded mark from separator lines across
+// every note file: folding is now part of |done rather than a separate state.
+func (n *Notes) migrateFolded() {
+	dir, err := NotesDir()
+	if err != nil {
+		log.Printf("cleaning legacy fold marks: %v", err)
+		return
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		log.Printf("reading notes for fold cleanup: %v", err)
+		return
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || filepath.Ext(entry.Name()) != ".txt" {
+			continue
+		}
+		path := filepath.Join(dir, entry.Name())
+		body, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		if text, changed := stripFolded(string(body)); changed {
+			if err := WriteFileAtomic(path, []byte(text)); err != nil {
+				log.Printf("cleaning fold marks in %s: %v", entry.Name(), err)
+			}
+		}
+	}
+}
+
+// stripFolded strips |folded from every block separator line in text while
+// preserving |done when present.
+func stripFolded(text string) (string, bool) {
+	if !strings.Contains(text, "|folded") {
+		return text, false
+	}
+	lines := strings.Split(text, "\n")
+	changed := false
+	for number, line := range lines {
+		if !blockSeparator.MatchString(line) || !strings.Contains(line, "|folded") {
+			continue
+		}
+		parts := strings.Split(line[len("∞∞∞"):], "|")
+		kept := make([]string, 0, len(parts))
+		for _, part := range parts {
+			if part == "" || part == "folded" {
+				continue
+			}
+			kept = append(kept, part)
+		}
+		if len(kept) == 0 {
+			lines[number] = "∞∞∞"
+		} else {
+			lines[number] = "∞∞∞|" + strings.Join(kept, "|")
+		}
+		changed = true
 	}
 	return strings.Join(lines, "\n"), changed
 }
@@ -341,16 +402,16 @@ func (n *Notes) save(id, title, text string, at int) error {
 	if err := n.loadLibrary(); err != nil {
 		return err
 	}
+	fi, bi, ok := n.locate(id)
+	if !ok {
+		return fmt.Errorf("unknown buffer %q", id)
+	}
 	dir, err := NotesDir()
 	if err != nil {
 		return err
 	}
 	if err := WriteFileAtomic(filepath.Join(dir, id+".txt"), []byte(text)); err != nil {
 		return err
-	}
-	fi, bi, ok := n.locate(id)
-	if !ok {
-		return fmt.Errorf("unknown buffer %q", id)
 	}
 	changed := n.setPosition(id, min(at, len(text)))
 	if n.library.Folders[fi].Buffers[bi].Title != title {
@@ -472,14 +533,19 @@ func (n *Notes) ReorderFolders(ids []string) error {
 	if len(ids) != len(n.library.Folders) {
 		return errors.New("the order does not name every folder")
 	}
+	byID := make(map[string]Folder, len(n.library.Folders))
+	for _, folder := range n.library.Folders {
+		byID[folder.ID] = folder
+	}
 	ordered := make([]Folder, 0, len(ids))
+	seen := make(map[string]bool, len(ids))
 	for _, id := range ids {
-		fi := n.folderIndex(id)
-		if fi < 0 {
+		folder, ok := byID[id]
+		if !ok || seen[id] {
 			return fmt.Errorf("unknown folder %q", id)
 		}
-		ordered = append(ordered, n.library.Folders[fi])
-		n.library.Folders = slices.Delete(n.library.Folders, fi, fi+1)
+		seen[id] = true
+		ordered = append(ordered, folder)
 	}
 	n.library.Folders = ordered
 	return n.saveLibrary()
@@ -636,6 +702,9 @@ func (n *Notes) RemoveFolder(ctx context.Context, id string) error {
 	defer n.mu.Unlock()
 	if err := n.loadLibrary(); err != nil {
 		return err
+	}
+	if len(n.library.Folders) <= 1 {
+		return errors.New("the last folder stays")
 	}
 	fi = n.folderIndex(id)
 	if fi < 0 {

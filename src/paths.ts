@@ -9,7 +9,7 @@ export const IMAGE_SCHEME = "notefloat-img";
  * relative form a note keeps or the whole one an older note holds. */
 function pictureName(path: string): string | null {
   const at = path.lastIndexOf(`/${IMAGE_DIR}`);
-  const bare = at >= 0 ? path.slice(at + IMAGE_DIR.length) : path.startsWith(IMAGE_DIR) ? path.slice(IMAGE_DIR.length) : "";
+  const bare = at >= 0 ? path.slice(at + 1 + IMAGE_DIR.length) : path.startsWith(IMAGE_DIR) ? path.slice(IMAGE_DIR.length) : "";
   return bare === "" ? null : bare;
 }
 

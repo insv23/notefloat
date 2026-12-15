@@ -251,7 +251,10 @@ export const Preferences = {
   resetShortcut(action: string): Promise<void> {
     return call("Preferences.ResetShortcut", action);
   },
-  /** ResetShortcuts puts every shortcut back to its default. */
+  /**
+   * ResetShortcuts puts every shortcut back to its default in one atomic update,
+   * so that two actions whose shortcuts were swapped do not block each other.
+   */
   resetShortcuts(): Promise<void> {
     return call("Preferences.ResetShortcuts");
   },

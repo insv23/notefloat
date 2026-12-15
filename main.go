@@ -79,7 +79,7 @@ func main() {
 			go quitWithSave(panel)
 		})
 
-		shortcut := &globalShortcut{toggle: toggle}
+		shortcut := &globalShortcut{toggle: toggle, panel: panel}
 		if err := shortcut.set(prefs.Accel(preferences, prefs.ActionTogglePanel)); err != nil {
 			log.Printf("registering the panel shortcut: %v", err)
 		}

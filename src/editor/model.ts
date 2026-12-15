@@ -10,21 +10,21 @@ const SEPARATOR_LINE = /^∞∞∞\S*$/;
 const TODO_LINE = /^(\s*)- \[([ xX])\] ?/;
 const PICTURE_LINE = /^((?:images\/|\/).*\.(?:png|jpe?g|gif|webp|heic))\s*$/;
 
-/** BlockMarks is what a block is kept as beyond its text: the user finished it,
- * or folded it away. They ride on the separator line that closes the block, as
- * |done and |folded, which nothing on screen draws. */
-export type BlockMarks = { done: boolean; folded: boolean };
+/** BlockMarks is what a block is kept as beyond its text: whether the user
+ * finished it. It rides on the separator line that closes the block as |done,
+ * which nothing on screen draws. */
+export type BlockMarks = { done: boolean };
 
 /** marksOf reads the words a separator line carries after its ∞∞∞. */
 function marksOf(text: string): BlockMarks {
   const words = text.slice(SEPARATOR.length).split("|");
-  return { done: words.includes("done"), folded: words.includes("folded") };
+  return { done: words.includes("done") };
 }
 
 /** separatorMark is a block's marks written as the separator line that closes
  * it. A block with no mark keeps the bare ∞∞∞ the file has always held. */
-export function separatorMark({ done, folded }: BlockMarks): string {
-  return SEPARATOR + (done ? "|done" : "") + (folded ? "|folded" : "");
+export function separatorMark({ done }: BlockMarks): string {
+  return done ? `${SEPARATOR}|done` : SEPARATOR;
 }
 
 export type LineKind =
@@ -85,7 +85,7 @@ export function blocks(doc: Text): Block[] {
     found.push({ from, to, separator: line.from, ...marks });
     from = Math.min(doc.length, line.to + 1);
   }
-  found.push({ from, to: doc.length, separator: null, done: false, folded: false });
+  found.push({ from, to: doc.length, separator: null, done: false });
   return found;
 }
 

@@ -10,7 +10,7 @@ import { absolute, imageURL } from "../paths";
 import { formatAccel } from "../shortcuts";
 import { clearPicture, picturesKept } from "./commands";
 import { noteKeymap } from "./keymap";
-import { isSeparator, picturePath, tailOf, tailed } from "./model";
+import { blocks, isSeparator, lineKind, picturePath, tailOf, tailed } from "./model";
 import { blockView, foldSpring, longTokens, noteView, openBlocks, pictureSource, setFilter, setFoldLimit, type BlockFilter } from "./widgets";
 
 export type FindOptions = { caseSensitive: boolean; back: boolean };
@@ -120,10 +120,38 @@ function matchesIn(text: string, needle: string, caseSensitive: boolean): { from
   return found;
 }
 
+/** visibleMatchesIn returns where needle starts in visible note text, skipping
+ * separators, picture paths, todo prefixes, and blocks hidden by the filter. */
+function visibleMatchesIn(state: EditorState, needle: string, caseSensitive: boolean): { from: number; to: number }[] {
+  const found: { from: number; to: number }[] = [];
+  if (needle === "") return found;
+  const wanted = caseSensitive ? needle : needle.toLowerCase();
+  const { doc } = state;
+  const filter = state.field(blockView).filter;
+  for (const block of blocks(doc)) {
+    if (block.done && filter === "unfinished") continue;
+    const first = doc.lineAt(block.from).number;
+    const last = doc.lineAt(block.to).number;
+    for (let number = first; number <= last; number++) {
+      const line = doc.line(number);
+      const kind = lineKind(line.text);
+      if (kind.kind === "separator" || kind.kind === "picture") continue;
+      const offset = kind.kind === "todo" ? kind.prefix : 0;
+      const visible = offset > 0 ? line.text.slice(offset) : line.text;
+      const hay = caseSensitive ? visible : visible.toLowerCase();
+      for (let at = hay.indexOf(wanted); at >= 0; at = hay.indexOf(wanted, at + wanted.length)) {
+        found.push({ from: line.from + offset + at, to: line.from + offset + at + wanted.length });
+      }
+    }
+  }
+  return found;
+}
+
 export function createEditor(parent: HTMLElement, options: EditorOptions): NoteEditor {
   /** searchPos is the match the last find left, as a document offset. */
   let searchPos: number | null = null;
   let lastFind = { query: "", caseSensitive: false };
+  let destroyed = false;
 
   /** copied turns a stretch of the note into what a copy hands out: the note's
    * file format is not part of it. A separator line is the hairline two blocks
@@ -176,6 +204,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): NoteE
         if (!preview || event.button !== 0) return false;
         const at = { x: event.clientX, y: event.clientY };
         requestAnimationFrame(() => {
+          if (destroyed) return;
           const selection = view.state.selection.main;
           // A drag has picked its own text by now, and the press is not to be
           // answered over it.
@@ -218,9 +247,10 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): NoteE
     const paths: string[] = [];
     for (const file of files) {
       const path = await options.onImage(file);
+      if (destroyed) return;
       if (path) paths.push(path);
     }
-    if (paths.length === 0) return;
+    if (destroyed || paths.length === 0) return;
     const { state } = editor;
     const line = state.doc.lineAt(state.selection.main.from);
     const bare = line.text.trim() === "";
@@ -282,7 +312,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): NoteE
   document.addEventListener("cut", onCut, true);
 
   function find(query: string, { caseSensitive, back }: FindOptions): FindResult {
-    const found = matchesIn(view.state.doc.toString(), query, caseSensitive);
+    const found = visibleMatchesIn(view.state, query, caseSensitive);
     if (found.length === 0) {
       searchPos = null;
       view.dispatch({ effects: setMatch.of(null) });
@@ -309,9 +339,12 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): NoteE
     const number = line + 1;
     if (number >= 1 && number <= view.state.doc.lines) {
       const text = view.state.doc.line(number);
-      const found = matchesIn(text.text, query, caseSensitive)[0];
+      const kind = lineKind(text.text);
+      const offset = kind.kind === "todo" ? kind.prefix : 0;
+      const visible = offset > 0 ? text.text.slice(offset) : text.text;
+      const found = matchesIn(visible, query, caseSensitive)[0];
       if (found) {
-        const match = { from: text.from + found.from, to: text.from + found.to };
+        const match = { from: text.from + offset + found.from, to: text.from + offset + found.to };
         searchPos = match.from;
         lastFind = { query, caseSensitive };
         view.dispatch({
@@ -348,6 +381,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): NoteE
     setFoldLimit: (limit) => view.dispatch({ effects: setFoldLimit.of(limit) }),
     setFilter: (filter) => view.dispatch({ effects: setFilter.of(filter) }),
     destroy: () => {
+      destroyed = true;
       document.removeEventListener("copy", onCopy, true);
       document.removeEventListener("cut", onCut, true);
       view.destroy();

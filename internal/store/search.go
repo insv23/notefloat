@@ -77,6 +77,51 @@ func contextLine(lines []string, at int) string {
 	return text
 }
 
+// findMatchUTF16 finds needle inside text and returns its start offset in
+// UTF-16 code units of the original text. When caseSensitive is false, case
+// folding may change UTF-8 byte lengths (e.g. 'İ' -> "i\u0307"), so we map the
+// lowercased match position back to the original rune's UTF-16 offset instead
+// of slicing text by the lowercased byte index.
+func findMatchUTF16(text, needle string, caseSensitive bool) (int, bool) {
+	if caseSensitive {
+		at := strings.Index(text, needle)
+		if at < 0 {
+			return 0, false
+		}
+		return utf16Index(text, at), true
+	}
+	if !strings.Contains(strings.ToLower(text), needle) {
+		return 0, false
+	}
+	var lowerBuf strings.Builder
+	type mark struct {
+		lowerByte int
+		utf16Pos  int
+	}
+	marks := make([]mark, 0, len(text))
+	utf16Pos := 0
+	for _, r := range text {
+		marks = append(marks, mark{lowerByte: lowerBuf.Len(), utf16Pos: utf16Pos})
+		lowerBuf.WriteString(strings.ToLower(string(r)))
+		utf16Pos++
+		if r > 0xFFFF {
+			utf16Pos++
+		}
+	}
+	at := strings.Index(lowerBuf.String(), needle)
+	if at < 0 {
+		return 0, false
+	}
+	offset := 0
+	for _, m := range marks {
+		if m.lowerByte > at {
+			break
+		}
+		offset = m.utf16Pos
+	}
+	return offset, true
+}
+
 // Search returns the lines of every note that hold query, the notes in the
 // order the sidebar shows them, and the lines in the order they are written.
 // Case folds unless the user asked for a match that does not.
@@ -111,19 +156,15 @@ func (n *Notes) Search(query string, caseSensitive bool) ([]SearchHit, error) {
 				if !ok {
 					continue
 				}
-				hay := text
-				if !caseSensitive {
-					hay = strings.ToLower(hay)
-				}
-				at := strings.Index(hay, needle)
-				if at < 0 {
+				offset, found := findMatchUTF16(text, needle, caseSensitive)
+				if !found {
 					continue
 				}
 				hits = append(hits, SearchHit{
 					Note:   buffer.ID,
 					Title:  buffer.Title,
 					Line:   number,
-					Offset: utf16Index(text, at),
+					Offset: offset,
 					Text:   text,
 					Before: contextLine(lines, number-1),
 					After:  contextLine(lines, number+1),

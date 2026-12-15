@@ -24,8 +24,7 @@ const (
 	ActionToggleTodo    = "toggleTodo"
 	ActionToggleLine    = "toggleLineCheck"
 	ActionToggleBlock   = "toggleBlockDone"
-	ActionFoldBlock     = "toggleBlockFold"
-	ActionFoldAllBlocks = "foldAllBlocks"
+	ActionDuplicateLine = "duplicateLine"
 	ActionPreviousBlock = "previousBlock"
 	ActionNextBlock     = "nextBlock"
 	ActionSettings      = "settings"
@@ -72,8 +71,7 @@ var shortcutDefs = []ShortcutDef{
 	{Action: ActionToggleTodo, Label: "Toggle Todo Line", Default: "Super+L"},
 	{Action: ActionToggleLine, Label: "Toggle Line Check", Default: "Super+Shift+L"},
 	{Action: ActionToggleBlock, Label: "Toggle Block Done", Default: "Super+D"},
-	{Action: ActionFoldBlock, Label: "Fold/Unfold Block", Default: "Super+B"},
-	{Action: ActionFoldAllBlocks, Label: "Fold/Unfold All Blocks", Default: "Super+Shift+B"},
+	{Action: ActionDuplicateLine, Label: "Duplicate Line", Default: "Super+Shift+D"},
 	{Action: ActionPreviousBlock, Label: "Previous Block", Default: "Super+Up"},
 	{Action: ActionNextBlock, Label: "Next Block", Default: "Super+Down"},
 	{Action: ActionSettings, Label: "Settings", Default: "Super+,"},
@@ -125,7 +123,7 @@ func (p *Preferences) SetShortcut(action, accel string) (err error) {
 		return err
 	}
 	for other, bound := range p.settings.Shortcuts {
-		if other == action || !strings.EqualFold(bound, accel) {
+		if other == action || shortcutKey(bound) != shortcutKey(accel) {
 			continue
 		}
 		label := other
@@ -165,12 +163,35 @@ func (p *Preferences) ResetShortcut(action string) error {
 	return p.SetShortcut(action, def.Default)
 }
 
-// ResetShortcuts puts every shortcut back to its default.
+// ResetShortcuts puts every shortcut back to its default in one atomic update,
+// so that two actions whose shortcuts were swapped do not block each other.
 func (p *Preferences) ResetShortcuts() error {
-	for _, def := range shortcutDefs {
-		if err := p.SetShortcut(def.Action, def.Default); err != nil {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if err := p.load(); err != nil {
+		return err
+	}
+	old := make(map[string]string, len(p.settings.Shortcuts))
+	for action, accel := range p.settings.Shortcuts {
+		old[action] = accel
+	}
+	defaults := DefaultSettings().Shortcuts
+	oldGlobal := p.settings.Shortcuts[ActionTogglePanel]
+	newGlobal := defaults[ActionTogglePanel]
+	if p.applyGlobal != nil && shortcutKey(oldGlobal) != shortcutKey(newGlobal) {
+		if err := p.applyGlobal(newGlobal); err != nil {
 			return err
 		}
+	}
+	p.settings.Shortcuts = defaults
+	if err := p.save(); err != nil {
+		p.settings.Shortcuts = old
+		if p.applyGlobal != nil && shortcutKey(oldGlobal) != shortcutKey(newGlobal) {
+			if undoErr := p.applyGlobal(oldGlobal); undoErr != nil {
+				log.Printf("putting %s back: %v", oldGlobal, undoErr)
+			}
+		}
+		return err
 	}
 	return nil
 }

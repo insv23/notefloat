@@ -22,9 +22,9 @@ But heynote has two pain points:
   - Command-Enter adds a block under the current one, Command-Shift-Enter adds one above it, and Option-Enter splits the current block at the caret.
   - Option-Up and Option-Down move a block, caret included; Command-Up and Command-Down step to the previous and the next block.
   - Command-A selects the block, and pressing it again selects the whole note.
-  - Command-D toggles the block's done state, and a finished block turns grey as a whole.
-  - Command-B folds the block the caret is in, and a second press unfolds it; Command-Shift-B folds the whole note, and unfolds all of it again. A folded block is drawn as a read-only reading view cut to the height the settings hold (4 rows by default, 1 to 12 at most), as many rows tall however the window is dragged, whatever number of text lines it holds; a gradient blur sits at its bottom, and a press unfolds it with the caret where the press was.
-  - The funnel at the right of the titlebar switches between showing every block and showing only the blocks not marked done.
+  - Command-D toggles the block's done state: a finished block dims and folds automatically to the height the settings hold (4 rows by default, 1 to 12 at most) with a gradient blur at its bottom; clicking or arrowing into it opens it temporarily with a spring along the right gutter, leaving folds it back, and pressing Command-D again unmarks it.
+  - Command-Shift-D duplicates the current line (or every line spanned by the selection) verbatim below itself.
+  - The funnel at the right of the titlebar switches between showing every block and hiding finished blocks.
 - **Todos.**
   - Command-L turns the line under the caret into a todo, and pressing it again turns it back into plain text.
   - Command-Shift-L toggles that todo line's done state.
@@ -36,7 +36,7 @@ But heynote has two pain points:
   - The sidebar's right edge drags to another width.
 - **Plain text.** Every note is a `.txt` file, its blocks separated by a line of `∞∞∞`.
   - A picture is a text line holding its relative path.
-  - A block's done mark and fold mark ride on that separator line as well (`∞∞∞|done`, `∞∞∞|folded`), so a mark travels with its block: moving, splitting, deleting, undoing, or editing the note in another editor all leave it on the block it belongs to.
+  - A block's done mark rides on that separator line as well (`∞∞∞|done`), so the mark travels with its block: moving, splitting, deleting, undoing, or editing the note in another editor all leave it on the block it belongs to.
 - **Local only.**
   - No account, no sync, no network.
   - Data lives in `~/Library/Application Support/Notefloat/` by default, and can be moved to another directory you choose.

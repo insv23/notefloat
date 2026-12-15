@@ -3,6 +3,7 @@
 // the library and renders the sidebar again from the result.
 import type { Buffer, Folder, Library } from "./mygo";
 import { imeBusy } from "./ime";
+import { setTooltip } from "./tooltip";
 
 export interface SidebarActions {
   openNote(id: string): void;
@@ -48,11 +49,27 @@ function dropSide(event: DragEvent, el: Element): "before" | "after" {
   return event.clientY < rect.top + rect.height / 2 ? "before" : "after";
 }
 
-function iconButton(label: string, title: string, onClick: () => void): HTMLButtonElement {
+function leftElement(event: DragEvent, el: Element): boolean {
+  const related = event.relatedTarget as Node | null;
+  return !related || !el.contains(related);
+}
+
+const PLUS_PATH = "M8 3.5v9M3.5 8h9";
+const CLOSE_PATH = "M4.5 4.5l7 7M11.5 4.5l-7 7";
+
+function iconButton(pathData: string, title: string, onClick: () => void): HTMLButtonElement {
   const button = document.createElement("button");
+  button.type = "button";
   button.className = "icon";
-  button.textContent = label;
-  button.title = title;
+  setTooltip(button, title);
+  button.setAttribute("aria-label", title);
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", pathData);
+  svg.append(path);
+  button.append(svg);
   button.addEventListener("click", (event) => {
     event.stopPropagation();
     onClick();
@@ -120,16 +137,18 @@ function noteActions(buffer: Buffer, actions: SidebarActions): HTMLElement {
   group.className = "buffer-actions";
 
   const pin = document.createElement("button");
+  pin.type = "button";
   pin.className = "icon buffer-pin";
-  pin.title = buffer.pinned ? "Unpin Note" : "Pin Note";
-  pin.setAttribute("aria-label", pin.title);
+  const pinLabel = buffer.pinned ? "Unpin Note" : "Pin Note";
+  setTooltip(pin, pinLabel);
+  pin.setAttribute("aria-label", pinLabel);
   pin.append(pinMark(buffer.pinned ?? false));
   pin.addEventListener("click", (event) => {
     event.stopPropagation();
     actions.togglePin(buffer.id);
   });
 
-  const remove = iconButton("×", "Delete Note", () => actions.deleteNote(buffer.id));
+  const remove = iconButton(CLOSE_PATH, "Delete Note", () => actions.deleteNote(buffer.id));
   remove.classList.add("buffer-remove");
 
   group.append(pin, remove);
@@ -146,6 +165,7 @@ function noteItem(buffer: Buffer, folder: Folder, index: number, active: string,
   const name = document.createElement("button");
   name.className = "buffer-name";
   name.textContent = buffer.title || "Untitled";
+  setTooltip(name, buffer.title || "Untitled", undefined, { onlyIfTruncated: true });
   name.addEventListener("click", () => actions.openNote(buffer.id));
 
   item.append(name, noteActions(buffer, actions));
@@ -169,7 +189,9 @@ function noteItem(buffer: Buffer, folder: Folder, index: number, active: string,
     item.classList.toggle("drop-before", side === "before");
     item.classList.toggle("drop-after", side === "after");
   });
-  item.addEventListener("dragleave", () => item.classList.remove("drop-before", "drop-after"));
+  item.addEventListener("dragleave", (event) => {
+    if (leftElement(event, item)) item.classList.remove("drop-before", "drop-after");
+  });
   item.addEventListener("drop", (event) => {
     if (drag?.kind !== "note") return;
     event.preventDefault();
@@ -195,7 +217,9 @@ function noteList(folder: Folder, active: string, actions: SidebarActions): HTML
     event.preventDefault();
     list.classList.add("drop-into");
   });
-  list.addEventListener("dragleave", () => list.classList.remove("drop-into"));
+  list.addEventListener("dragleave", (event) => {
+    if (leftElement(event, list)) list.classList.remove("drop-into");
+  });
   list.addEventListener("drop", (event) => {
     if (drag?.kind !== "note") return;
     event.preventDefault();
@@ -209,11 +233,12 @@ function noteList(folder: Folder, active: string, actions: SidebarActions): HTML
 /** rename puts an input over the folder's name and calls back with the new
  * title when the user commits it. The title is selected whole unless the folder
  * is one the user just made. */
-function rename(span: HTMLElement, title: string, commit: (title: string) => void, selectAll = true) {
+function rename(head: HTMLElement, span: HTMLElement, title: string, commit: (title: string) => void, selectAll = true) {
   const input = document.createElement("input");
   input.className = "folder-rename";
   input.value = title;
   input.spellcheck = false;
+  head.classList.add("is-renaming");
   span.replaceWith(input);
   input.focus();
   if (selectAll) {
@@ -228,6 +253,7 @@ function rename(span: HTMLElement, title: string, commit: (title: string) => voi
   const finish = (value: string | null) => {
     if (done) return;
     done = true;
+    head.classList.remove("is-renaming");
     input.replaceWith(span);
     if (value !== null && value.trim() && value !== title) commit(value.trim());
   };
@@ -258,11 +284,11 @@ function folderItem(folder: Folder, library: Library, active: string, host: HTML
   const name = document.createElement("span");
   name.className = "folder-name";
   name.textContent = folder.title;
-  name.title = "Double-click to rename";
+  setTooltip(name, "Double-click to rename");
   const commit = (title: string) => actions.renameFolder(folder.id, title);
   name.addEventListener("dblclick", (event) => {
     event.stopPropagation();
-    rename(name, folder.title, commit);
+    rename(head, name, folder.title, commit);
   });
 
   if (pendingRename === folder.id) {
@@ -271,15 +297,15 @@ function folderItem(folder: Folder, library: Library, active: string, host: HTML
     queueMicrotask(() => {
       if (!name.isConnected) return;
       name.scrollIntoView({ block: "nearest" });
-      rename(name, folder.title, commit, false);
+      rename(head, name, folder.title, commit, false);
     });
   }
 
   const buttons = document.createElement("div");
   buttons.className = "folder-actions";
-  buttons.append(iconButton("+", "New Note", () => actions.newNote(folder.id)));
+  buttons.append(iconButton(PLUS_PATH, "New Note", () => actions.newNote(folder.id)));
   if (library.folders.length > 1) {
-    buttons.append(iconButton("×", "Delete Folder", () => actions.deleteFolder(folder.id)));
+    buttons.append(iconButton(CLOSE_PATH, "Delete Folder", () => actions.deleteFolder(folder.id)));
   }
 
   // The mark alone folds the folder, and only it is redrawn: the name keeps its
@@ -291,8 +317,9 @@ function folderItem(folder: Folder, library: Library, active: string, host: HTML
   toggle.append(mark);
   const sayState = () => {
     const folded = item.classList.contains("collapsed");
-    toggle.title = folded ? "Expand Folder" : "Collapse Folder";
-    toggle.setAttribute("aria-label", toggle.title);
+    const label = folded ? "Expand Folder" : "Collapse Folder";
+    setTooltip(toggle, label);
+    toggle.setAttribute("aria-label", label);
     toggle.setAttribute("aria-expanded", String(!folded));
   };
   sayState();
@@ -329,7 +356,9 @@ function folderItem(folder: Folder, library: Library, active: string, host: HTML
     event.stopPropagation();
     head.classList.add("drop-into");
   });
-  head.addEventListener("dragleave", () => head.classList.remove("drop-into"));
+  head.addEventListener("dragleave", (event) => {
+    if (leftElement(event, head)) head.classList.remove("drop-into");
+  });
   head.addEventListener("drop", (event) => {
     if (drag?.kind !== "note") return;
     event.preventDefault();
@@ -346,7 +375,9 @@ function folderItem(folder: Folder, library: Library, active: string, host: HTML
     item.classList.toggle("drop-before", side === "before");
     item.classList.toggle("drop-after", side === "after");
   });
-  item.addEventListener("dragleave", () => item.classList.remove("drop-before", "drop-after"));
+  item.addEventListener("dragleave", (event) => {
+    if (leftElement(event, item)) item.classList.remove("drop-before", "drop-after");
+  });
   item.addEventListener("drop", (event) => {
     if (drag?.kind !== "folder") return;
     event.preventDefault();
@@ -381,6 +412,7 @@ export function renderSidebar(hosts: SidebarHosts, library: Library, active: str
       const name = document.createElement("button");
       name.className = "buffer-name";
       name.textContent = buffer.title || "Untitled";
+      setTooltip(name, buffer.title || "Untitled", undefined, { onlyIfTruncated: true });
       name.addEventListener("click", () => actions.openNote(buffer.id));
       item.append(name, noteActions(buffer, actions));
       return item;
